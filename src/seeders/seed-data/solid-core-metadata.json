@@ -9404,6 +9404,30 @@
             ],
             "selectionValueType": "string",
             "isMultiSelect": false
+          },
+          {
+            "name": "webhookUrl",
+            "displayName": "Webhook URL",
+            "description": "Destination for signed AgentHub session completion events.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": false,
+            "defaultValue": null,
+            "min": null,
+            "max": null,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "isUserKey": false,
+            "enableAuditTracking": true,
+            "isPrimaryKey": false
           }
         ]
       },
@@ -14784,6 +14808,19 @@
       "modelUserKey": "agentRegistry"
     },
     {
+      "displayName": "Agent dashboard",
+      "name": "agent-dashboard-action",
+      "type": "custom",
+      "domain": "",
+      "context": "{}",
+      "customComponent": "/admin/core/solid-core/agent/dashboard",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": ""
+    },
+    {
       "displayName": "Jobs inbox",
       "name": "agentSession-inbox-action",
       "type": "custom",
@@ -15201,9 +15238,6 @@
       "displayName": "Agent",
       "name": "agent-menu-item",
       "sequenceNumber": 8,
-      "roles": [
-        "Internal User"
-      ],
       "actionUserKey": "",
       "moduleUserKey": "solid-core",
       "parentMenuItemUserKey": "",
@@ -15272,6 +15306,15 @@
       "iconName": "key"
     },
     {
+      "displayName": "Dashboard",
+      "name": "agent-dashboard-menu-item",
+      "sequenceNumber": 1,
+      "actionUserKey": "agent-dashboard-action",
+      "moduleUserKey": "solid-core",
+      "parentMenuItemUserKey": "agent-menu-item",
+      "iconName": "dashboard"
+    },
+    {
       "displayName": "Agents",
       "name": "agentRegistry-menu-item",
       "sequenceNumber": 2,
@@ -15320,9 +15363,6 @@
       "displayName": "Jobs inbox",
       "name": "agentSession-inbox-menu-item",
       "sequenceNumber": 7,
-      "roles": [
-        "Internal User"
-      ],
       "actionUserKey": "agentSession-inbox-action",
       "moduleUserKey": "solid-core",
       "parentMenuItemUserKey": "agent-menu-item",
