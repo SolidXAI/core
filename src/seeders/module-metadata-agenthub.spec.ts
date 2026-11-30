@@ -6,6 +6,8 @@ import { AgentTool } from '../entities/agent-tool.entity';
 import { AgentRole } from '../entities/agent-role.entity';
 import { AgentSecret } from '../entities/agent-secret.entity';
 import { AgentToolRegistry } from '../entities/agent-tool-registry.entity';
+import { RoleMetadata } from '../entities/role-metadata.entity';
+import { Secret } from '../entities/secret.entity';
 import { ModuleMetadataSeederService } from './module-metadata-seeder.service';
 
 describe('AgentHub metadata seeding', () => {
@@ -126,5 +128,103 @@ describe('AgentHub metadata seeding', () => {
 
         expect(skillLinks).toEqual([{ agentRegistry: agent, agentSkillRegistry: skill, alwaysInclude: false }]);
         expect(toolLinks).toEqual([{ agentRegistry: agent, agentToolRegistry: tool, requiresApproval: true }]);
+    });
+
+    it('rejects cross-module hijacks, system/solidx spoofing, and reserved names in seeders', async () => {
+        const seeder = Object.create(ModuleMetadataSeederService.prototype) as any;
+        const otherModule = { id: 2, name: 'third-party' };
+        const solidCore = { id: 1, name: 'solid-core' };
+        const existingSystem = { id: 10, name: 'solidx-native', isSystem: true, module: solidCore };
+        const existingOtherAgent = { id: 11, name: 'shared-agent', isSystem: false, module: { id: 3, name: 'other-mod' } };
+        const existingSolidxTool = { id: 12, name: 'web_search', type: 'solidx', module: solidCore };
+        const existingOtherSkill = { id: 13, name: 'custom-skill', type: 'custom', module: { id: 3, name: 'other-mod' } };
+
+        const repos = new Map<any, any>([
+            [AgentRegistry, {
+                findOne: async ({ where }: any) => (
+                    where.name === 'solidx-native' ? existingSystem
+                        : where.name === 'shared-agent' ? existingOtherAgent
+                        : null
+                ),
+            }],
+            [AgentToolRegistry, {
+                findOne: async ({ where }: any) => where.name === 'web_search' ? existingSolidxTool : null,
+            }],
+            [AgentSkillRegistry, {
+                findOne: async ({ where }: any) => where.name === 'custom-skill' ? existingOtherSkill : null,
+            }],
+            [AgentHubTag, { findOneBy: async () => null }],
+        ]);
+        seeder.dataSource = { getRepository: (entity: any) => repos.get(entity) };
+        seeder.getAgentHubSeedModule = async () => otherModule;
+
+        await expect(seeder.seedAgentHubAgents([{ name: 'solidx-native' }], otherModule)).rejects.toThrow(/already owned by module/);
+        await expect(seeder.seedAgentHubAgents([{ name: 'shared-agent' }], otherModule)).rejects.toThrow(/already owned by module/);
+        await expect(seeder.seedAgentHubAgents([{ name: 'testhub' }], otherModule)).rejects.toThrow(/reserved system agent/);
+        await expect(seeder.seedAgentHubAgents([{ name: 'spoofed', isSystem: true }], otherModule)).rejects.toThrow(/Cannot seed system agent/);
+
+        await expect(seeder.seedAgentHubTools([{ name: 'web_search', sourceCode: 'x' }], otherModule)).rejects.toThrow(/already owned by module/);
+        await expect(seeder.seedAgentHubTools([{ name: 'spoofed-tool', type: 'solidx', sourceCode: 'x' }], otherModule)).rejects.toThrow(/Cannot seed SolidX tool/);
+        await expect(seeder.seedAgentHubTools([{ name: 'discover_mobile_elements', type: 'custom', sourceCode: 'x' }], otherModule)).rejects.toThrow(/reserved built-in tool/);
+
+        await expect(seeder.seedAgentHubSkills([{ name: 'custom-skill', body: 'x' }], otherModule)).rejects.toThrow(/already owned by module/);
+        await expect(seeder.seedAgentHubSkills([{ name: 'spoofed-skill', type: 'solidx', body: 'x' }], otherModule)).rejects.toThrow(/Cannot seed SolidX skill/);
+        await expect(seeder.seedAgentHubSkills([{ name: 'mobile_app_discovery', type: 'custom', body: 'x' }], otherModule)).rejects.toThrow(/reserved built-in skill/);
+    });
+
+    it('preserves admin runtime config and existing AgentSecret links when re-seeding a system agent or partial agent', async () => {
+        const seeder = Object.create(ModuleMetadataSeederService.prototype) as any;
+        const solidCore = { id: 1, name: 'solid-core' };
+        const existingSystem = {
+            id: 99,
+            name: 'solidx-native',
+            title: 'Old Title',
+            isSystem: true,
+            reasoningModelKey: 'anthropic:claude-sonnet-4-5',
+            fastModelKey: 'openai:gpt-4.1-mini',
+            temperatureReasoningModel: 0.2,
+            webhookUrl: 'https://hooks.example.com/done',
+            status: 'active',
+            module: solidCore,
+            tags: [],
+        };
+        let savedAgent: any;
+        const secretDelete = jest.fn();
+        const repos = new Map<any, any>([
+            [AgentRegistry, { findOne: async () => existingSystem, save: async (row: any) => { savedAgent = row; return row; } }],
+            [AgentSkillRegistry, { findOneBy: async () => null }],
+            [AgentToolRegistry, { findOneBy: async () => null }],
+            [AgentSkill, { delete: jest.fn() }],
+            [AgentTool, { delete: jest.fn() }],
+            [AgentRole, { delete: jest.fn() }],
+            [AgentSecret, { delete: secretDelete }],
+            [RoleMetadata, {}],
+            [Secret, {}],
+        ]);
+        seeder.dataSource = { getRepository: (entity: any) => repos.get(entity) };
+        seeder.getAgentHubSeedModule = async () => solidCore;
+        seeder.getAgentHubSeedTags = async () => [];
+
+        await seeder.seedAgentHubAgents([{
+            name: 'solidx-native',
+            title: 'Updated Core Title',
+            isSystem: false,
+            reasoningModelKey: 'google:gemini-flash',
+            fastModelKey: 'google:gemini-flash',
+            temperatureReasoningModel: 0.9,
+            webhookUrl: null,
+            status: 'draft',
+        }], solidCore);
+
+        expect(secretDelete).not.toHaveBeenCalled();
+        expect(savedAgent).toMatchObject({
+            title: 'Updated Core Title',
+            isSystem: true,
+            reasoningModelKey: 'anthropic:claude-sonnet-4-5',
+            fastModelKey: 'openai:gpt-4.1-mini',
+            temperatureReasoningModel: 0.2,
+            webhookUrl: 'https://hooks.example.com/done',
+            status: 'active',
+        });
     });
 });

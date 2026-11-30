@@ -7,6 +7,7 @@ import { CRUDService } from './crud.service';
 import { SolidBaseRepository } from '../repository/solid-base.repository';
 import { ModuleMetadataHelperService } from '../helpers/module-metadata-helper.service';
 import { syncEntityTagsToModuleMetadataJson } from '../subscribers/agenthub-metadata-sync.util';
+import { AgentHubCatalogKind, assertCatalogEntryAllowed } from '../helpers/agenthub-reserved-names';
 
 /*
 export async function bumpAgentConfigVersions(entityManager: EntityManager, agentIds: number[]): Promise<void> {
@@ -65,23 +66,64 @@ export abstract class AgentConfigLinkService<T extends CommonEntity> extends CRU
     modelName: string,
     moduleRef: ModuleRef,
     private readonly linkEntity: EntityTarget<T>,
+    private readonly lockSystemAgents: boolean = false,
   ) {
     super(entityManager, repo, modelName, 'agent-hub', moduleRef);
   }
 
+  private normalizeIds(values: any[]): number[] {
+    return [...new Set((values ?? []).map(Number).filter((id) => Number.isInteger(id) && id > 0))];
+  }
+
+  private async assertTargetAgentsMutable(dtos: any[]): Promise<void> {
+    if (!this.lockSystemAgents || !dtos?.length) return;
+    const ids = this.normalizeIds(dtos.flatMap((dto) => [
+      dto?.agentRegistryId,
+      typeof dto?.agentRegistry === 'object' ? dto.agentRegistry?.id : dto?.agentRegistry,
+    ]));
+    const names = [...new Set(dtos.map((dto) => dto?.agentRegistryUserKey).filter((name): name is string => typeof name === 'string' && name.length > 0))];
+    const where: FindOptionsWhere<AgentRegistry>[] = [];
+    if (ids.length) where.push({ id: In(ids), isSystem: true });
+    if (names.length) where.push({ name: In(names), isSystem: true });
+    if (!where.length) return;
+
+    const locked = await this.entityManager.getRepository(AgentRegistry).find({ where, select: { id: true, name: true } as any });
+    if (locked.length) {
+      throw new BadRequestException(`System agent ${this.modelName} links cannot be modified for: ${locked.map((agent) => agent.name).join(', ')}.`);
+    }
+  }
+
+  private async assertLinksMutable(ids: number[]): Promise<void> {
+    if (!this.lockSystemAgents) return;
+    const linkIds = this.normalizeIds(ids);
+    if (!linkIds.length) return;
+    const links = await this.entityManager.getRepository<any>(this.linkEntity).find({
+      where: { id: In(linkIds) },
+      relations: { agentRegistry: true },
+    });
+    const lockedAgents = [...new Set(links.filter((link) => link.agentRegistry?.isSystem).map((link) => link.agentRegistry.name))];
+    if (lockedAgents.length) {
+      throw new BadRequestException(`System agent ${this.modelName} links cannot be modified for: ${lockedAgents.join(', ')}.`);
+    }
+  }
+
   override async create(createDto: any, files: Express.Multer.File[] = [], solidRequestContext: any = {}): Promise<T> {
+    await this.assertTargetAgentsMutable([createDto]);
     const saved = await super.create(createDto, files, solidRequestContext);
     await markActiveAgentsDraft(this.entityManager, await agentIdsForLinks(this.entityManager, this.linkEntity, [saved.id]));
     return saved;
   }
 
   override async createMany(createDtos: any[], solidRequestContext: any = {}): Promise<T[]> {
+    await this.assertTargetAgentsMutable(createDtos);
     const saved = await super.createMany(createDtos, solidRequestContext);
     await markActiveAgentsDraft(this.entityManager, await agentIdsForLinks(this.entityManager, this.linkEntity, saved.map((row) => row.id)));
     return saved;
   }
 
   override async update(id: number, updateDto: any, files: Express.Multer.File[] = [], isPartialUpdate = false, solidRequestContext: any = {}, isUpdate = false): Promise<T> {
+    await this.assertLinksMutable([id]);
+    await this.assertTargetAgentsMutable([updateDto]);
     const before = await agentIdsForLinks(this.entityManager, this.linkEntity, [id]);
     const saved = await super.update(id, updateDto, files, isPartialUpdate, solidRequestContext, isUpdate);
     const after = await agentIdsForLinks(this.entityManager, this.linkEntity, [saved.id]);
@@ -90,6 +132,7 @@ export abstract class AgentConfigLinkService<T extends CommonEntity> extends CRU
   }
 
   override async delete(id: number, solidRequestContext: any = {}) {
+    await this.assertLinksMutable([id]);
     const agentIds = await agentIdsForLinks(this.entityManager, this.linkEntity, [id]);
     const result = await super.delete(id, solidRequestContext);
     await markActiveAgentsDraft(this.entityManager, agentIds);
@@ -97,6 +140,7 @@ export abstract class AgentConfigLinkService<T extends CommonEntity> extends CRU
   }
 
   override async deleteMany(ids: number[], solidRequestContext: any = {}) {
+    await this.assertLinksMutable(ids);
     const agentIds = await agentIdsForLinks(this.entityManager, this.linkEntity, ids);
     const result = await super.deleteMany(ids, solidRequestContext);
     await markActiveAgentsDraft(this.entityManager, agentIds);
@@ -134,13 +178,23 @@ export abstract class AgentConfigCatalogService<T extends CommonEntity & {
     }
   }
 
+  private assertCatalogPayloadsAllowed(dtos: Array<Record<string, any> | undefined>, existingName?: unknown) {
+    if (this.modelName !== 'agentToolRegistry' && this.modelName !== 'agentSkillRegistry') return;
+    const kind = this.modelName as AgentHubCatalogKind;
+    for (const dto of dtos ?? []) {
+      assertCatalogEntryAllowed(kind, dto, existingName);
+    }
+  }
+
   override async create(createDto: any, files: Express.Multer.File[] = [], solidRequestContext: any = {}): Promise<T> {
+    this.assertCatalogPayloadsAllowed([createDto]);
     const saved = await super.create(createDto, files, solidRequestContext);
     await markActiveAgentsDraft(this.entityManager, await this.agentIds([saved.id]));
     return saved;
   }
 
   override async createMany(createDtos: any[], solidRequestContext: any = {}): Promise<T[]> {
+    this.assertCatalogPayloadsAllowed(createDtos);
     const saved = await super.createMany(createDtos, solidRequestContext);
     await markActiveAgentsDraft(this.entityManager, await this.agentIds(saved.map((row) => row.id)));
     return saved;
@@ -148,6 +202,10 @@ export abstract class AgentConfigCatalogService<T extends CommonEntity & {
 
   override async update(id: number, updateDto: any, files: Express.Multer.File[] = [], isPartialUpdate = false, solidRequestContext: any = {}, isUpdate = false): Promise<T> {
     await this.assertEditable([id]);
+    const existing = updateDto?.name !== undefined
+      ? await this.repo.findOne({ where: { id } as FindOptionsWhere<T>, select: { id: true, name: true } as any })
+      : undefined;
+    this.assertCatalogPayloadsAllowed([updateDto], existing?.name);
     const before = await this.agentIds([id]);
     const saved = await super.update(id, updateDto, files, isPartialUpdate, solidRequestContext, isUpdate);
     if ('tagsCommand' in updateDto) {

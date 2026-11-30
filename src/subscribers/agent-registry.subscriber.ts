@@ -135,7 +135,7 @@ export class AgentRegistrySubscriber implements EntitySubscriberInterface<AgentR
             where: { id },
             relations: { module: true },
         });
-        if (agent) this.deletedAgents.set(id, { name: agent.name, moduleName: agent.module?.name });
+        if (agent && !agent.isSystem) this.deletedAgents.set(id, { name: agent.name, moduleName: agent.module?.name });
     }
 
     private async removeDeletedAgent(id?: number): Promise<void> {
@@ -148,7 +148,7 @@ export class AgentRegistrySubscriber implements EntitySubscriberInterface<AgentR
     private async writeAgent(agent: AgentRegistry): Promise<void> {
         const moduleName = agent.module?.name;
         if (!moduleName) throw new Error(`Module not found for agent ${agent.name}`);
-        if (moduleName === SOLID_CORE_MODULE_NAME) return;
+        if (agent.isSystem || moduleName === SOLID_CORE_MODULE_NAME) return;
 
         const filePath = await this.moduleMetadataHelperService.getModuleMetadataFilePath(moduleName);
         let metadata: any;
@@ -281,7 +281,7 @@ export class AgentRegistrySubscriber implements EntitySubscriberInterface<AgentR
             where: { id: agentId },
             relations: { module: true },
         });
-        if (!agent?.module?.name || agent.module.name === SOLID_CORE_MODULE_NAME) return;
+        if (!agent?.module?.name || agent.isSystem || agent.module.name === SOLID_CORE_MODULE_NAME) return;
 
         const filePath = await this.moduleMetadataHelperService.getModuleMetadataFilePath(agent.module.name);
         let metadata: any;

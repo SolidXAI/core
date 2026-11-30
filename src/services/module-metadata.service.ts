@@ -233,7 +233,40 @@ export class ModuleMetadataService {
     }
   }
 
+  private assertSystemModuleIdentityUnchanged(
+    existing: ModuleMetadata,
+    updateModuleMetadataDto: UpdateModuleMetadataDto,
+  ): void {
+    const lockedFields: string[] = [];
+    if (
+      updateModuleMetadataDto?.name !== undefined &&
+      String(updateModuleMetadataDto.name) !== String(existing.name)
+    ) {
+      lockedFields.push('name');
+    }
+    const incomingIsSystem = (updateModuleMetadataDto as any)?.isSystem;
+    if (
+      incomingIsSystem !== undefined &&
+      incomingIsSystem !== true &&
+      incomingIsSystem !== 'true'
+    ) {
+      lockedFields.push('isSystem');
+    }
+    if (lockedFields.length > 0) {
+      throw new BadRequestException(
+        `System module "${existing.name}" fields cannot be modified: ${lockedFields.join(', ')}.`,
+      );
+    }
+  }
+
   async updateInDB(manager: EntityManager, id: number, updateModuleMetadataDto: UpdateModuleMetadataDto, files: Express.Multer.File[] = []) {
+    const existing = await this.moduleMetadataRepo.findOne({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException(ERROR_MESSAGES.MODULE_ID_NOT_FOUND(id));
+    }
+    if (existing.isSystem) {
+      this.assertSystemModuleIdentityUnchanged(existing, updateModuleMetadataDto);
+    }
 
     const module = await this.moduleMetadataRepo.preload({
       id,
@@ -242,6 +275,11 @@ export class ModuleMetadataService {
 
     if (!module) {
       throw new NotFoundException(ERROR_MESSAGES.MODULE_ID_NOT_FOUND(id));
+    }
+    if (existing.isSystem) {
+      // Preserve canonical boolean/name values if multipart strings such as "true" were sent.
+      module.name = existing.name;
+      module.isSystem = true;
     }
     if (files.length > 0) {
       if (isDangerousMediaFile(files[0])) {
@@ -338,60 +376,82 @@ export class ModuleMetadataService {
   @DisallowInProduction()
   async remove(id: number) {
     const entity = await this.findOne(id);
-    await this.cleanupOnDelete(entity.id);
-    const r = await this.moduleMetadataRepo.remove(entity);
-    return r
+    const [removed] = await this.deleteModulesAndFiles([entity]);
+    return removed;
   }
 
-  async cleanupOnDelete(moduleEntityId: number) {
-    const moduleEntity = await this.moduleMetadataRepo.findOne({
-      where: {
-        // @ts-ignore
-        id: moduleEntityId,
+  private async resolveModuleCleanupPaths(moduleName: string) {
+    const modulePath = await this.moduleMetadataHelperService.getModulePath(moduleName);
+    const solidUiModulePath = await this.moduleMetadataHelperService.getSolidUiModulePath(moduleName);
+    const moduleMetadataPath = modulePath
+      ? await this.moduleMetadataHelperService.getModuleMetadataFolderPath(moduleName)
+      : '';
+    return { moduleName, modulePath, solidUiModulePath, moduleMetadataPath };
+  }
+
+  private async deleteModuleFiles(paths: {
+    moduleName: string;
+    modulePath: string;
+    solidUiModulePath: string;
+    moduleMetadataPath: string;
+  }): Promise<void> {
+    if (!paths.modulePath) return;
+
+    this.logger.log(`Module path: ${paths.modulePath}`);
+    this.logger.log(`Solid UI module path: ${paths.solidUiModulePath}`);
+    this.logger.log(`About to delete module metadata path: ${paths.moduleMetadataPath}`);
+
+    try {
+      await fs.rm(paths.modulePath, { recursive: true, force: true });
+      if (paths.solidUiModulePath) {
+        await fs.rm(paths.solidUiModulePath, { recursive: true, force: true });
+        this.logger.log(`Deleted solid-ui module path: ${paths.solidUiModulePath}`);
       }
+      if (paths.moduleMetadataPath) {
+        await fs.rm(paths.moduleMetadataPath, { recursive: true, force: true });
+        this.logger.log(`Deleted file: ${paths.moduleMetadataPath}`);
+      }
+    } catch (error: any) {
+      this.logger.error(`Error deleting file: ${paths.moduleMetadataPath}`, error);
+      throw new Error(ERROR_MESSAGES.FILE_DELETE_FAILED);
+    }
+  }
+
+  private async deleteModulesAndFiles(entities: ModuleMetadata[]): Promise<ModuleMetadata[]> {
+    if (!entities.length) return [];
+
+    const systemModules = entities.filter((entity) => entity.isSystem);
+    if (systemModules.length > 0) {
+      throw new BadRequestException(
+        `System modules cannot be deleted: ${systemModules.map((module) => module.name).join(', ')}.`,
+      );
+    }
+
+    const cleanupTargets = await Promise.all(
+      entities.map((entity) => this.resolveModuleCleanupPaths(entity.name)),
+    );
+
+    // Commit DB deletes (including FK checks) before removing files on disk so a DB rollback never leaves missing files.
+    const removedEntities = await this.dataSource.transaction(async (manager: EntityManager) => {
+      const moduleRepo = manager.getRepository(ModuleMetadata);
+      const removed: ModuleMetadata[] = [];
+      for (const entity of entities) {
+        await this.cleanupAssociatedMenusAndActions(manager, entity.id);
+        removed.push(await moduleRepo.remove(entity));
+      }
+      return removed;
     });
 
-    if (!moduleEntity) {
-      this.logger.log(`Invalid moduleEntityId: ${moduleEntityId} unable to resolve model metadata`);
-      return;
-    }
-    if (moduleEntity.id !== moduleEntityId) {
-      this.logger.log(`Invalid moduleEntityId: ${moduleEntityId} unable to resolve model metadata id ${moduleEntity.id} not matching with the one passed as argument ${moduleEntityId}`);
-      return;
+    for (const targets of cleanupTargets) {
+      await this.deleteModuleFiles(targets);
     }
 
-    this.logger.log(`Cleaning up for module: ${moduleEntity.name}.`);
-
-    const modulePath = await this.moduleMetadataHelperService.getModulePath(moduleEntity.name);
-    const solidUiModulePath = await this.moduleMetadataHelperService.getSolidUiModulePath(moduleEntity.name);
-    if (modulePath) {
-
-      this.logger.log(`Module path: ${modulePath}`);
-      this.logger.log(`Solid UI module path: ${solidUiModulePath}`);
-
-      // Metadata file to be deleted
-      const moduleMetadataPAth = await this.moduleMetadataHelperService.getModuleMetadataFolderPath(moduleEntity.name)
-      this.logger.log(`About to delete module metadata path: ${moduleMetadataPAth}`);
-
-      try {
-        await fs.rm(modulePath, { recursive: true, force: true });
-        if (solidUiModulePath) {
-          await fs.rm(solidUiModulePath, { recursive: true, force: true });
-          this.logger.log(`Deleted solid-ui module path: ${solidUiModulePath}`);
-        }
-        await fs.rm(moduleMetadataPAth, { recursive: true, force: true });
-        this.logger.log(`Deleted file: ${moduleMetadataPAth}`);
-      } catch (error: any) {
-        this.logger.error(`Error deleting file: ${moduleMetadataPAth}`, error);
-        throw new Error(ERROR_MESSAGES.FILE_DELETE_FAILED); // Trigger rollback
-      }
-    }
-    await this.cleanupAssociatedMenusAndActions(moduleEntity.id);
+    return removedEntities;
   }
 
-  private async cleanupAssociatedMenusAndActions(moduleId: number) {
-    const actionRepo = this.dataSource.getRepository(ActionMetadata);
-    const menuRepo = this.dataSource.getRepository(MenuItemMetadata);
+  private async cleanupAssociatedMenusAndActions(manager: EntityManager, moduleId: number) {
+    const actionRepo = manager.getRepository(ActionMetadata);
+    const menuRepo = manager.getRepository(MenuItemMetadata);
 
     const actions = await actionRepo.find({
       where: {
@@ -400,12 +460,12 @@ export class ModuleMetadataService {
     });
     const actionIds = actions.map((action) => action.id);
 
-    const menus = await this.findMenusForModuleCleanup(moduleId, actionIds);
+    const menus = await this.findMenusForModuleCleanup(manager, moduleId, actionIds);
     if (menus.length > 0) {
       const menuIds = menus.map((menu) => menu.id).filter(Boolean);
       for (const menu of menus) {
         if (menu.roles?.length) {
-          await this.dataSource
+          await manager
             .createQueryBuilder()
             .relation(MenuItemMetadata, 'roles')
             .of(menu.id)
@@ -438,8 +498,8 @@ export class ModuleMetadataService {
     }
   }
 
-  private async findMenusForModuleCleanup(moduleId: number, actionIds: number[]) {
-    const menuRepo = this.dataSource.getRepository(MenuItemMetadata);
+  private async findMenusForModuleCleanup(manager: EntityManager, moduleId: number, actionIds: number[]) {
+    const menuRepo = manager.getRepository(MenuItemMetadata);
     const menusById = new Map<number, MenuItemMetadata>();
 
     const rootMenus = await menuRepo.find({
@@ -483,29 +543,27 @@ export class ModuleMetadataService {
     return Array.from(menusById.values());
   }
 
+  @DisallowInProduction()
   async deleteMany(ids: number[]): Promise<any> {
     if (!ids || ids.length === 0) {
       throw new Error(ERROR_MESSAGES.DELETE_IDS_REQUIRED);
     }
-    const removedEntities = [];
-    for (let i = 0; i < ids.length; i++) {
-      const id = ids[i]
+    const entities: ModuleMetadata[] = [];
+    for (const id of [...new Set(ids)]) {
       const entity = await this.moduleMetadataRepo.findOne({
         where: {
           //@ts-ignore
-          id: id,
-        }
+          id,
+        },
       });
       if (!entity) {
         this.logger.warn(`Module metadata with id ${id} not found. Skipping deleteMany cleanup for this id.`);
         continue;
       }
-
-      await this.cleanupOnDelete(entity.id);
-      removedEntities.push(await this.moduleMetadataRepo.remove(entity));
+      entities.push(entity);
     }
 
-    return removedEntities
+    return this.deleteModulesAndFiles(entities);
   }
 
   async refreshPermission() {

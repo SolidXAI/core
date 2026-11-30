@@ -99,6 +99,31 @@ describe('AgentHub registry subscribers', () => {
         );
     });
 
+    it('skips writing metadata files for isSystem agents', async () => {
+        const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'system-agent-skip-'));
+        const file = path.join(directory, 'test-hub-metadata.json');
+        try {
+            const initial = { agenthubAgents: [{ name: 'testhub', reasoningModelKey: 'google:gemini' }] };
+            await fs.writeFile(file, JSON.stringify(initial));
+            const helper = { getModuleMetadataFilePath: async () => file };
+            const manager = {
+                getRepository: () => ({
+                    findOne: async () => ({
+                        id: 7, name: 'testhub', isSystem: true, module: { name: 'test-hub' },
+                        tags: [], agentSkills: [], agentTools: [], agentSecrets: [], agentRoles: [],
+                    }),
+                    find: async () => [],
+                }),
+            };
+            const subscriber = new AgentRegistrySubscriber({ subscribers: [] } as any, helper as any);
+            await subscriber.afterUpdate({ entity: { id: 7 }, manager } as any);
+            await subscriber.writeAgentSecretsToMetadata(7, manager as any);
+            expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual(initial);
+        } finally {
+            await fs.rm(directory, { recursive: true, force: true });
+        }
+    });
+
     it.each(['afterInsert', 'afterUpdate'] as const)('writes tag, agent, tool, and skill fields on %s', async (hook) => {
         const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'agenthub-metadata-'));
         const file = path.join(directory, 'thing7-agent-registry-metadata.json');

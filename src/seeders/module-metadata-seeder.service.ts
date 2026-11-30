@@ -25,6 +25,13 @@ import { CreateModelMetadataDto } from '../dtos/create-model-metadata.dto';
 import { CreateModuleMetadataDto } from '../dtos/create-module-metadata.dto';
 import { getDynamicModuleNamesBasedOnMetadata } from '../helpers/module.helper';
 import { SolidRegistry } from '../helpers/solid-registry';
+import { SOLID_CORE_MODULE_NAME } from '../constants';
+import {
+    AgentHubCatalogKind,
+    isReservedSystemAgentName,
+    isReservedTestHubCatalogName,
+    normalizeAgentHubName,
+} from '../helpers/agenthub-reserved-names';
 import { ActionMetadataService } from '../services/action-metadata.service';
 import { ApiKeyService } from '../services/api-key.service';
 import { FieldMetadataService } from '../services/field-metadata.service';
@@ -878,6 +885,75 @@ export class ModuleMetadataSeederService {
         return upserted;
     }
 
+    private assertAgentHubSeedOwnership(
+        kind: 'agent' | 'tool' | 'skill',
+        record: any,
+        recordModule: ModuleMetadata,
+        existing: any,
+    ): void {
+        if (existing?.module?.name && existing.module.name !== recordModule.name) {
+            throw new Error(
+                `Cannot seed AgentHub ${kind} "${record.name}" for module "${recordModule.name}": already owned by module "${existing.module.name}".`,
+            );
+        }
+
+        const isCoreModule = recordModule.name === SOLID_CORE_MODULE_NAME;
+        if (kind === 'agent') {
+            if (!isCoreModule) {
+                if (existing?.isSystem) {
+                    throw new Error(`Cannot overwrite system agent "${record.name}" from module "${recordModule.name}".`);
+                }
+                if (record.isSystem === true || record.isSystem === 'true') {
+                    throw new Error(`Cannot seed system agent "${record.name}" from module "${recordModule.name}".`);
+                }
+                if (isReservedSystemAgentName(record.name)) {
+                    throw new Error(`Cannot seed reserved system agent name "${record.name}" from module "${recordModule.name}".`);
+                }
+            }
+            return;
+        }
+
+        if (!isCoreModule) {
+            const catalogKind: AgentHubCatalogKind = kind === 'tool' ? 'agentToolRegistry' : 'agentSkillRegistry';
+            if (normalizeAgentHubName(existing?.type) === 'solidx') {
+                throw new Error(`Cannot overwrite SolidX ${kind} "${record.name}" from module "${recordModule.name}".`);
+            }
+            if (normalizeAgentHubName(record.type) === 'solidx') {
+                throw new Error(`Cannot seed SolidX ${kind} "${record.name}" from module "${recordModule.name}".`);
+            }
+            if (isReservedTestHubCatalogName(catalogKind, record.name)) {
+                throw new Error(`Cannot seed reserved built-in ${kind} "${record.name}" from module "${recordModule.name}".`);
+            }
+        }
+    }
+
+    private preserveSystemAgentRuntimeFields(existing: AgentRegistry, incoming: Record<string, any>): Record<string, any> {
+        const merged: Record<string, any> = {
+            ...existing,
+            ...incoming,
+            name: existing.name,
+            isSystem: true,
+        };
+        if (existing.reasoningModelKey) merged.reasoningModelKey = existing.reasoningModelKey;
+        if (existing.fastModelKey) merged.fastModelKey = existing.fastModelKey;
+        if (existing.webhookUrl !== undefined && existing.webhookUrl !== null) merged.webhookUrl = existing.webhookUrl;
+        if (existing.status) merged.status = existing.status;
+
+        for (const key of [
+            'temperatureReasoningModel',
+            'topPReasoningModel',
+            'reasoningEffortReasoningModel',
+            'temperatureFastModel',
+            'topPFastModel',
+            'reasoningEffortFastModel',
+        ] as const) {
+            if ((existing as any)[key] !== undefined && (existing as any)[key] !== null) {
+                merged[key] = (existing as any)[key];
+            }
+        }
+        return merged;
+    }
+
     private async seedAgentHubAgents(agents: any[], defaultModule: ModuleMetadata): Promise<number> {
         const repo = this.dataSource.getRepository(AgentRegistry);
         const skillRepo = this.dataSource.getRepository(AgentSkillRegistry);
@@ -892,16 +968,26 @@ export class ModuleMetadataSeederService {
         for (const record of agents) {
             const recordModule = await this.getAgentHubSeedModule(record, defaultModule);
             const existing = await repo.findOne({ where: { name: record.name }, relations: { module: true, tags: true }, withDeleted: true });
+            this.assertAgentHubSeedOwnership('agent', record, recordModule, existing);
             if (existing?.deletedAt) continue;
-            const { tags: tagNames = [], moduleUserKey, agentSkills = [], agentTools = [], agentRoles = [], agentSecrets = [], ...data } = record;
+            const { tags: tagNames = [], moduleUserKey, agentSkills = [], agentTools = [], agentRoles = [], agentSecrets, ...rawData } = record;
+            const data = recordModule.name === SOLID_CORE_MODULE_NAME
+                ? rawData
+                : { ...rawData, isSystem: false };
             const tags = await this.getAgentHubSeedTags(tagNames, record.name);
             let agent = existing;
+            const shouldReplaceSecrets = !existing?.isSystem && Array.isArray(agentSecrets);
             if (existing) {
                 await agentSkillRepo.delete({ agentRegistry: { id: existing.id } });
                 await agentToolRepo.delete({ agentRegistry: { id: existing.id } });
                 await agentRoleRepo.delete({ agentRegistry: { id: existing.id } });
-                await agentSecretRepo.delete({ agentRegistry: { id: existing.id } });
-                agent = await repo.save({ ...existing, ...data, name: existing.name, module: recordModule, tags });
+                if (shouldReplaceSecrets) {
+                    await agentSecretRepo.delete({ agentRegistry: { id: existing.id } });
+                }
+                const nextEntity = existing.isSystem
+                    ? this.preserveSystemAgentRuntimeFields(existing, data)
+                    : { ...existing, ...data, name: existing.name };
+                agent = await repo.save({ ...nextEntity, module: recordModule, tags });
                 upserted++;
             } else {
                 agent = await repo.save(repo.create({ ...data, module: recordModule, tags } as AgentRegistry));
@@ -939,11 +1025,18 @@ export class ModuleMetadataSeederService {
                 upserted++;
             }
 
-            for (const link of agentSecrets) {
+            for (const link of (agentSecrets ?? [])) {
                 const secretKey = typeof link === 'string' ? link : link.key;
                 const secret = await secretRepo.findOneBy({ key: secretKey });
                 if (!secret) throw new Error(`Cannot link agent ${record.name}: secret ${secretKey} was not found.`);
                 const envVarName = typeof link === 'string' ? undefined : link.envVarName;
+                if (!shouldReplaceSecrets && existing) {
+                    const existingSecretLink = await agentSecretRepo.findOneBy({
+                        agentRegistry: { id: agent.id },
+                        secret: { id: secret.id },
+                    } as any);
+                    if (existingSecretLink) continue;
+                }
                 await agentSecretRepo.save(agentSecretRepo.create({ agentRegistry: agent, secret, envVarName }));
                 upserted++;
             }
@@ -957,6 +1050,7 @@ export class ModuleMetadataSeederService {
         for (const record of tools) {
             const recordModule = await this.getAgentHubSeedModule(record, defaultModule);
             const existing = await repo.findOne({ where: { name: record.name }, relations: { module: true, tags: true }, withDeleted: true });
+            this.assertAgentHubSeedOwnership('tool', record, recordModule, existing);
             const { tags: tagNames = [], moduleUserKey, ...data } = record;
             const toolSourcePath = path.resolve(process.cwd(), 'src', recordModule.name, 'agent-hub', 'tools', `${record.name}.py`);
             try {
@@ -990,6 +1084,7 @@ export class ModuleMetadataSeederService {
         for (const record of skills) {
             const recordModule = await this.getAgentHubSeedModule(record, defaultModule);
             const existing = await repo.findOne({ where: { name: record.name }, relations: { module: true, tags: true }, withDeleted: true });
+            this.assertAgentHubSeedOwnership('skill', record, recordModule, existing);
             const { tags: tagNames = [], moduleUserKey, ...data } = record;
             const tags = await this.getAgentHubSeedTags(tagNames, record.name);
             if (existing) {

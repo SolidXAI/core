@@ -9428,6 +9428,18 @@
             "isUserKey": false,
             "enableAuditTracking": true,
             "isPrimaryKey": false
+          },
+          {
+            "name": "isSystem",
+            "displayName": "Is System",
+            "type": "boolean",
+            "defaultValue": "false",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true
           }
         ]
       },

@@ -57,6 +57,9 @@ export class AgentRegistry extends CommonEntity {
     @Column({ type: "integer", nullable: true, default: 1 })
     configVersion?: number = 1;
 
+    @Column({ default: false })
+    isSystem: boolean = false;
+
     @Column({ type: "varchar", nullable: true })
     runner: string | null;
 

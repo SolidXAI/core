@@ -15,6 +15,6 @@ export class AgentSkillService extends AgentConfigLinkService<AgentSkill>{
     readonly moduleRef: ModuleRef,
       
  ) {
-   super(entityManager, repo, 'agentSkill', moduleRef, AgentSkill);
+   super(entityManager, repo, 'agentSkill', moduleRef, AgentSkill, true);
  }
 }

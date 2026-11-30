@@ -15,6 +15,6 @@ export class AgentToolService extends AgentConfigLinkService<AgentTool>{
     readonly moduleRef: ModuleRef,
       
  ) {
-   super(entityManager, repo, 'agentTool', moduleRef, AgentTool);
+   super(entityManager, repo, 'agentTool', moduleRef, AgentTool, true);
  }
 }

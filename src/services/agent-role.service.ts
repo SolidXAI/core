@@ -15,6 +15,6 @@ export class AgentRoleService extends AgentConfigLinkService<AgentRole>{
     readonly moduleRef: ModuleRef,
       
  ) {
-   super(entityManager, repo, 'agentRole', moduleRef, AgentRole);
+   super(entityManager, repo, 'agentRole', moduleRef, AgentRole, true);
  }
 }
