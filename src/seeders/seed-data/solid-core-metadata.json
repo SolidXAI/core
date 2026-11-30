@@ -9425,6 +9425,30 @@
             ],
             "selectionValueType": "string",
             "isMultiSelect": false
+          },
+          {
+            "name": "webhookUrl",
+            "displayName": "Webhook URL",
+            "description": "Destination for signed AgentHub session completion events.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": false,
+            "defaultValue": null,
+            "min": null,
+            "max": null,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "isUserKey": false,
+            "enableAuditTracking": true,
+            "isPrimaryKey": false
           }
         ]
       },
@@ -14805,6 +14829,19 @@
       "modelUserKey": "agentRegistry"
     },
     {
+      "displayName": "Agent dashboard",
+      "name": "agent-dashboard-action",
+      "type": "custom",
+      "domain": "",
+      "context": "{}",
+      "customComponent": "/admin/core/solid-core/agent/dashboard",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": ""
+    },
+    {
       "displayName": "Jobs inbox",
       "name": "agentSession-inbox-action",
       "type": "custom",
@@ -15288,6 +15325,15 @@
       "moduleUserKey": "solid-core",
       "parentMenuItemUserKey": "other-menu-item",
       "iconName": "key"
+    },
+    {
+      "displayName": "Dashboard",
+      "name": "agent-dashboard-menu-item",
+      "sequenceNumber": 1,
+      "actionUserKey": "agent-dashboard-action",
+      "moduleUserKey": "solid-core",
+      "parentMenuItemUserKey": "agent-menu-item",
+      "iconName": "dashboard"
     },
     {
       "displayName": "Agents",
