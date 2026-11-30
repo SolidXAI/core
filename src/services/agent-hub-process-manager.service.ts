@@ -43,6 +43,15 @@ export class AgentHubProcessManagerService {
     }
   }
 
+  /** Re-runs AgentHub's built-in catalog seed, so a module installed since AgentHub started gets its tools, skills
+   *  and agents without a restart. Returns null when this project does not use AgentHub. */
+  async reseedCatalog(authorization: string): Promise<Record<string, number> | null> {
+    const enabled = this.settingService.getConfigValue<any>('solidxAgentHubEnabled');
+    const url = this.settingService.getConfigValue<any>('solidxAgentHubBackendUrl');
+    if ((enabled !== true && enabled !== 'true') || typeof url !== 'string' || !url.trim()) return null;
+    return this.request('POST', '/api/catalog/reseed', authorization);
+  }
+
   listProcesses(authorization: string): Promise<any[]> {
     return this.request('GET', '/api/processes', authorization);
   }
