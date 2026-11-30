@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { ModuleRef  } from "@nestjs/core";
 import { EntityManager, In } from 'typeorm';
@@ -55,11 +55,17 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
 
   override async create(createDto: any, files: Express.Multer.File[] = [], solidRequestContext: any = {}): Promise<AgentRegistry> {
     assertNotReservedName(createDto?.name);
+    if (createDto?.isBuiltin === true || createDto?.isBuiltin === 'true') {
+      throw new ForbiddenException('Built-in agents cannot be created via API.');
+    }
     return super.create({ ...createDto, isBuiltin: false, requiredInputs: normalizeAgentRequiredInputs(createDto.requiredInputs), configVersion: 1 }, files, solidRequestContext);
   }
 
   override async createMany(createDtos: any[], solidRequestContext: any = {}): Promise<AgentRegistry[]> {
     createDtos.forEach((dto) => assertNotReservedName(dto?.name));
+    if (createDtos.some((dto) => dto?.isBuiltin === true || dto?.isBuiltin === 'true')) {
+      throw new ForbiddenException('Built-in agents cannot be created via API.');
+    }
     return super.createMany(createDtos.map((dto) => ({ ...dto, isBuiltin: false, requiredInputs: normalizeAgentRequiredInputs(dto.requiredInputs), configVersion: 1 })), solidRequestContext);
   }
 
@@ -75,6 +81,9 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
       if (changes.name !== undefined && changes.name !== existing.name) {
         throw new BadRequestException(`Cannot rename built-in agent "${existing.name}".`);
       }
+      if (changes.systemPrompt !== undefined && changes.systemPrompt !== existing.systemPrompt) {
+        throw new BadRequestException(`Cannot modify the system prompt of built-in agent "${existing.name}".`);
+      }
       const rawModule = changes.module?.name ?? changes.moduleUserKey ?? changes.module ?? changes.moduleId;
       if (rawModule !== undefined) {
         const existingModuleId = existing.module?.id;
@@ -86,18 +95,17 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
           throw new BadRequestException(`Cannot change the module of built-in agent "${existing.name}".`);
         }
       }
-      if (changes.isBuiltin !== undefined && changes.isBuiltin !== true) {
+      if (changes.isBuiltin !== undefined && changes.isBuiltin !== true && changes.isBuiltin !== 'true') {
         throw new BadRequestException(`Cannot unset built-in status of agent "${existing.name}".`);
       }
     } else {
       if (changes.name !== undefined && changes.name !== existing.name) {
         assertNotReservedName(changes.name);
       }
-      if (changes.isBuiltin !== undefined && changes.isBuiltin === true) {
-        throw new BadRequestException(`Cannot mark an ordinary agent as built-in.`);
+      if (changes.isBuiltin === true || changes.isBuiltin === 'true') {
+        throw new ForbiddenException(`Cannot mark an ordinary agent as built-in.`);
       }
     }
-
     if ('requiredInputs' in changes) changes.requiredInputs = normalizeAgentRequiredInputs(changes.requiredInputs);
     const saved = await super.update(id, changes, files, isPartialUpdate, solidRequestContext, isUpdate);
     if ('tagsCommand' in changes) {
@@ -119,8 +127,8 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
 
   override async delete(id: number, solidRequestContext: any = {}): Promise<any> {
     const existing = await this.repo.findOne({ where: { id }, withDeleted: true });
-    if (existing && existing.isBuiltin) {
-      throw new BadRequestException(`Built-in agent "${existing.name}" is protected and cannot be deleted.`);
+    if (existing?.isBuiltin) {
+      throw new ForbiddenException(`Built-in agent "${existing.name}" is protected and cannot be deleted.`);
     }
     return super.delete(id, solidRequestContext);
   }
@@ -129,7 +137,7 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
     if (Array.isArray(ids) && ids.length > 0) {
       const builtin = await this.repo.findOne({ where: { id: In(ids), isBuiltin: true }, withDeleted: true });
       if (builtin) {
-        throw new BadRequestException(`Built-in agent "${builtin.name}" is protected and cannot be deleted.`);
+        throw new ForbiddenException(`Built-in agent "${builtin.name}" is protected and cannot be deleted.`);
       }
     }
     return super.deleteMany(ids, solidRequestContext);
