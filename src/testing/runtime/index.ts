@@ -9,7 +9,7 @@ import { createDefaultStepRegistry } from "./default-registry";
  * Bumped when the step contract changes in a way vendored copies must notice. Consumers
  * compare it with the version they were written against.
  */
-export const RUNTIME_VERSION = "1.5.0";
+export const RUNTIME_VERSION = "1.7.0";
 
 /**
  * Scenario features this runner understands. Authoring tools only emit a feature the
@@ -29,6 +29,11 @@ export const CAPABILITIES = [
   "heals",
   "skippedStatus",
   "stepPath",
+  "setups",
+  "restoreFromFresh",
+  "blockedStatus",
+  "shuffleOrder",
+  "setupScopeRemoved",
 ] as const;
 
 export type RuntimeCapability = (typeof CAPABILITIES)[number];
@@ -59,7 +64,19 @@ export { StepRegistry } from "../core/step-registry";
 export { TestingEngine, stepPathFor } from "../core/testing-engine";
 export { interpolateDeep, collectSecretKeys } from "../core/interpolation";
 export { normalizeBlock } from "../core/normalize-steps";
-export { buildTestDataIndex } from "../runner/run-from-metadata";
+export { buildTestDataIndex, runFromMetadata } from "../runner/run-from-metadata";
+export type { RunnerOptions } from "../runner/run-from-metadata";
+export { RunCanceledError } from "../runner/run-cancellation";
+export { registerRunFrameSink, releaseRunFrameSink, getRunFrameSink } from "../runner/run-live-frames";
+export type { RunLiveFrame, RunFrameSink } from "../runner/run-live-frames";
+export type {
+  BlockedBy,
+  Reporter,
+  RunEndArgs,
+  ScenarioResult,
+  ScenarioSetupInfo,
+  ScenarioSkipInfo,
+} from "../reporter/reporter.types";
 export {
   expandWithDependencies,
   orderByDependencies,
@@ -72,8 +89,13 @@ export type { HealEvent, StepPhase, TestContext } from "../contracts/runtime-con
 export type {
   HealingPolicy,
   OpStep,
+  RestoreFromRef,
   ScenarioSessionMode,
   ScenarioSpec,
+  SessionStorageByOrigin,
+  SetupScope,
+  SetupSpec,
   StepBlock,
   TargetFingerprint,
 } from "../contracts/testing-metadata.types";
+export { parseRestoreFrom } from "../runner/restore-ref";

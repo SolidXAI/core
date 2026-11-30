@@ -1,7 +1,8 @@
-import type { Browser, BrowserContext, Page, ConsoleMessage, Response, Request, Video } from "playwright";
+import type { Browser, BrowserContext, CDPSession, Page, ConsoleMessage, Response, Request, Video } from "playwright";
 
 import type { HealEvent } from "../../contracts/runtime-context.types";
-import type { HealingPolicy } from "../../contracts/testing-metadata.types";
+import type { HealingPolicy, SessionStorageByOrigin } from "../../contracts/testing-metadata.types";
+import type { RunFrameSink } from "../../runner/run-live-frames";
 import type { AttachOptions, CaptureOptions, PlaywrightAdapterOptions, ViewportOptions } from "./ui.types";
 import { buildTimeline, clipDurationMs, findFfmpeg, joinClips, type ClipTiming, type RunVideoTimeline, type ScenarioMark } from "./run-video";
 
@@ -13,6 +14,8 @@ function isAbsoluteUrl(url: string): boolean {
 }
 
 export const DEFAULT_UI_TIMEOUT_MS = 30_000;
+/** Live frames are acked no faster than this, about 25 fps. */
+const LIVE_FRAME_MIN_GAP_MS = 40;
 /** Keep the buffers bounded so a chatty page can't grow memory without limit. */
 const MAX_CONSOLE_ENTRIES = 500;
 const MAX_NETWORK_ENTRIES = 500;
@@ -53,11 +56,17 @@ export class PlaywrightAdapter {
   private readonly navigationTimeoutMs: number;
   private readonly capture: CaptureOptions;
   private readonly recordVideo: boolean;
+  private readonly recordInitialContext: boolean;
   private readonly healing: HealingPolicy;
   private readonly viewport?: ViewportOptions;
+  private readonly liveFrames?: RunFrameSink;
   private browser?: Browser;
   private context?: BrowserContext;
   public page?: Page;
+  /** The tab {@link openContext} opened: its video is the context's clip, whichever tab is active at close. */
+  private contextPage?: Page;
+  /** Whether the current context records video: setups and checks open unfilmed contexts so they stay out of the run video. */
+  private recording = false;
   /** False when wrapping a caller-owned page via {@link attach}: stop() leaves it open. */
   private ownsBrowser = true;
 
@@ -79,6 +88,13 @@ export class PlaywrightAdapter {
   private runVideoTimeline?: RunVideoTimeline;
   private readonly requestStartedAt = new Map<Request, number>();
 
+  /** The filmed page being streamed to viewers, and the CDP session streaming it (only while someone watches). */
+  private livePage?: Page;
+  private liveCdp?: CDPSession;
+  private liveUnsubscribe?: () => void;
+  /** Serializes {@link syncLive} runs so rapid viewer changes cannot create two sessions. */
+  private liveSync: Promise<void> = Promise.resolve();
+
   constructor(opts?: PlaywrightAdapterOptions) {
     this.baseUrl = opts?.baseUrl;
     this.headless = opts?.headless ?? true;
@@ -87,8 +103,10 @@ export class PlaywrightAdapter {
       opts?.navigationTimeoutMs ?? this.defaultTimeoutMs;
     this.capture = opts?.capture ?? {};
     this.recordVideo = opts?.recordVideo ?? true;
+    this.recordInitialContext = opts?.recordInitialContext ?? true;
     this.healing = opts?.healing ?? "report";
     this.viewport = sanitizeViewport(opts?.viewport);
+    this.liveFrames = opts?.liveFrames;
   }
 
   /**
@@ -140,7 +158,9 @@ export class PlaywrightAdapter {
   }
 
   async start(): Promise<void> {
-    const { chromium } = await import('playwright');
+    // require, not import(): a CommonJS require honours NODE_PATH, so the runner finds Playwright wherever the caller
+    // has it installed (a dynamic import looks only beside the bundle and in its parent folders).
+    const { chromium } = require("playwright") as typeof import("playwright");
     this.browser = await chromium.launch({ headless: this.headless });
     // Record a whole-run video only when this run enables it; it is still only KEPT when
     // the run fails (see stop({ keepVideo }) / the runner). The temp dir has to exist
@@ -151,10 +171,12 @@ export class PlaywrightAdapter {
       const fs = await import('fs');
       this.videoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'solid-run-video-'));
     }
-    await this.openContext();
+    // Viewers can arrive or leave mid-run; the callback only starts or stops the screencast, never a step.
+    this.liveUnsubscribe = this.liveFrames?.onViewersChanged(() => void this.syncLive());
+    await this.openContext(undefined, this.recordInitialContext);
   }
 
-  private async openContext(storageState?: StorageState): Promise<void> {
+  private async openContext(storageState?: StorageState, record = true): Promise<void> {
     if (!this.browser) {
       throw new Error("PlaywrightAdapter: browser is not started");
     }
@@ -162,21 +184,98 @@ export class PlaywrightAdapter {
       ...contextViewportOptions(this.viewport),
       // At the viewport's own size: without `size` Playwright scales the recording down to fit 800x800, so a 1920x1080
       // run was recorded at about 800x450 and its text was unreadable.
-      ...(this.videoDir
+      ...(this.videoDir && record
         ? { recordVideo: { dir: this.videoDir, size: this.viewport ? { width: this.viewport.width, height: this.viewport.height } : { width: 1280, height: 720 } } }
         : {}),
       ...(storageState ? { storageState } : {}),
     });
     this.context.setDefaultTimeout(this.defaultTimeoutMs);
     this.context.setDefaultNavigationTimeout(this.navigationTimeoutMs);
+    this.recording = !!(this.videoDir && record);
     this.page = await this.context.newPage();
+    this.contextPage = this.page;
     this.segmentStartedAt = Date.now();
     this.attachCaptureListeners(this.page);
+    // Only filmed (scenario) contexts are streamed; setups, ready-checks and teardown stay out of the live view.
+    if (record && this.liveFrames) this.attachLive(this.page);
   }
 
-  private async closeContext(): Promise<void> {
-    const video = this.videoDir ? this.page?.video() : undefined;
+  private attachLive(page: Page): void {
+    this.livePage = page;
+    void this.syncLive();
+  }
+
+  /**
+   * Starts the screencast when someone is watching and stops it when nobody is. Fire-and-forget by design: the step
+   * path never awaits it, every CDP call is guarded, and without viewers no CDP session exists at all.
+   */
+  private syncLive(): Promise<void> {
+    this.liveSync = this.liveSync.then(() => this.doSyncLive()).catch(() => {});
+    return this.liveSync;
+  }
+
+  private async doSyncLive(): Promise<void> {
+    const sink = this.liveFrames;
+    if (!sink) return;
+    try {
+      const page = this.livePage;
+      const watched = !!page && !page.isClosed() && sink.hasViewers();
+      if (!watched) {
+        await this.detachLiveCdp();
+        return;
+      }
+      if (this.liveCdp) return;
+      const cdp = await page.context().newCDPSession(page);
+      this.liveCdp = cdp;
+      let lastAckAt = 0;
+      cdp.on("Page.screencastFrame", (e: { data: string; sessionId: number }) => {
+        try {
+          sink.push({ data: e.data, at: Date.now(), url: page.url() });
+        } catch {
+          // a failing viewer must not stop the stream
+        }
+        // Chromium sends the next frame only after the ack, so delaying the ack caps the rate.
+        const wait = Math.max(0, LIVE_FRAME_MIN_GAP_MS - (Date.now() - lastAckAt));
+        setTimeout(() => {
+          lastAckAt = Date.now();
+          if (this.liveCdp === cdp) void cdp.send("Page.screencastFrameAck", { sessionId: e.sessionId }).catch(() => {});
+        }, wait);
+      });
+      await cdp.send("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 1280, maxHeight: 800 });
+    } catch {
+      // streaming is best effort
+    }
+  }
+
+  private async detachLiveCdp(): Promise<void> {
+    const cdp = this.liveCdp;
+    this.liveCdp = undefined;
+    if (!cdp) return;
+    try {
+      await cdp.send("Page.stopScreencast");
+    } catch {
+      // the page may already be gone
+    }
+    try {
+      await cdp.detach();
+    } catch {
+      // ditto
+    }
+  }
+
+  /**
+   * Close the current context and its pages; the browser stays up. Safe to call when no context is open, and
+   * {@link stop} still works afterwards. The run video is kept: this records the context's video as a segment
+   * (finalized by the close) before closing, exactly as {@link newContext} does, so every context a run opens
+   * becomes one clip of the joined run video and nothing is dropped.
+   */
+  async closeContext(): Promise<void> {
+    if (!this.ownsBrowser) return;
+    const video = this.recording ? (this.contextPage ?? this.page)?.video() : undefined;
     if (video) this.videoSegments.push({ video, startedAt: this.segmentStartedAt, endedAt: Date.now() });
+    // Fire-and-forget through the serialized sync, so a session still being created is detached too.
+    this.livePage = undefined;
+    void this.syncLive();
     try {
       if (this.context) {
         await this.context.close();
@@ -184,27 +283,85 @@ export class PlaywrightAdapter {
     } finally {
       this.context = undefined;
       this.page = undefined;
+      this.contextPage = undefined;
+      this.recording = false;
     }
   }
 
   /**
    * Replace the current browser context with a new one, optionally seeded with a saved
-   * storage state. Used for `session: fresh|restore` scenarios.
+   * storage state. Used for `session: fresh|restore` scenarios. `record: false` keeps the context out of the run
+   * video (default true), for setups and checks that are not part of a scenario.
    */
-  async newContext(opts?: { storageState?: StorageState }): Promise<void> {
+  async newContext(opts?: { storageState?: StorageState; sessionStorage?: SessionStorageByOrigin; record?: boolean }): Promise<void> {
     if (!this.ownsBrowser) {
       throw new Error("PlaywrightAdapter: cannot replace the context of an attached page");
     }
     await this.closeContext();
-    await this.openContext(opts?.storageState);
+    await this.openContext(opts?.storageState, opts?.record ?? true);
+    if (opts?.sessionStorage) await this.seedSessionStorage(opts.sessionStorage);
   }
 
-  /** Cookies and localStorage of the current context, kept in memory by the caller. */
+  /**
+   * Write saved sessionStorage into the new context's first tab, once. sessionStorage belongs to a tab and an origin,
+   * so for each http(s) origin the tab loads an intercepted empty page of that origin (no request reaches the app),
+   * sets the items there, and finally returns to about:blank. Nothing re-seeds later: an app that removes keys or
+   * clears sessionStorage (logout) and then navigates sees them gone, and a reload keeps what the app changed.
+   * Deliberately not an init script: one that re-adds missing keys on every load signs a logged-out user back in on
+   * the next navigation. Tabs opened later start empty, as new tabs do in a real browser.
+   */
+  private async seedSessionStorage(byOrigin: SessionStorageByOrigin): Promise<void> {
+    const page = this.page;
+    if (!page) return;
+    let seeded = false;
+    for (const [origin, items] of Object.entries(byOrigin)) {
+      if (!isAbsoluteUrl(origin) || !items || Object.keys(items).length === 0) continue;
+      let url: string;
+      try {
+        url = new URL("/__solidx_seed_session_storage__", origin).toString();
+      } catch {
+        continue;
+      }
+      await page.route(url, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title></title>" }));
+      try {
+        await page.goto(url, { waitUntil: "domcontentloaded", timeout: this.navigationTimeoutMs });
+        // The map is passed as the argument, never spliced into code.
+        await page.evaluate((entries: Record<string, string>) => {
+          for (const [key, value] of Object.entries(entries)) sessionStorage.setItem(key, value);
+        }, items);
+        seeded = true;
+      } finally {
+        await page.unroute(url).catch(() => {});
+      }
+    }
+    if (seeded) await page.goto("about:blank").catch(() => {});
+  }
+
+  /** Cookies, localStorage and IndexedDB of the current context, kept in memory by the caller. */
   async storageState(): Promise<StorageState> {
     if (!this.context) {
       throw new Error("PlaywrightAdapter: no browser context");
     }
-    return this.context.storageState();
+    return this.context.storageState({ indexedDB: true });
+  }
+
+  /** sessionStorage of every open http(s) page, by origin. Pages that cannot be read are ignored. */
+  async captureSessionStorage(): Promise<SessionStorageByOrigin> {
+    const result: SessionStorageByOrigin = {};
+    if (!this.context) return result;
+    for (const page of this.context.pages()) {
+      try {
+        if (page.isClosed() || !/^https?:\/\//i.test(page.url())) continue;
+        const snapshot = await page.evaluate(() => ({
+          origin: location.origin,
+          items: Object.fromEntries(Object.entries(sessionStorage)) as Record<string, string>,
+        }));
+        result[snapshot.origin] = { ...result[snapshot.origin], ...snapshot.items };
+      } catch {
+        // closed page or unreadable frame
+      }
+    }
+    return result;
   }
 
   /** First whole-run video segment, available after {@link stop} has finalized it. */
@@ -360,6 +517,8 @@ export class PlaywrightAdapter {
       return;
     }
     const keepVideo = opts?.keepVideo ?? false;
+    this.liveUnsubscribe?.();
+    this.liveUnsubscribe = undefined;
     // closeContext() grabs the video handle first; its file is only finalized on close().
     await this.closeContext();
 
