@@ -1,6 +1,7 @@
 import {
     Controller,
     Get,
+    Headers,
     Param,
     Post,
     Body,
@@ -127,7 +128,8 @@ export class ModulePackageController {
     async runSeed(
         @Param('id') id: string,
         @Body() dto: RunModulePackageSeedDto,
+        @Headers('authorization') authorization?: string,
     ) {
-        return this.modulePackageService.runSeed(id, dto);
+        return this.modulePackageService.runSeed(id, dto, authorization);
     }
 }
