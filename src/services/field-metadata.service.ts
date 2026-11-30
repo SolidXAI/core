@@ -14,7 +14,7 @@ import { FieldMetadata } from '../entities/field-metadata.entity';
 import { ModelMetadata } from '../entities/model-metadata.entity';
 import { ISelectionProviderValues, MediaStorageProvider } from '../interfaces';
 import { MEDIA_CATEGORIES, MEDIA_FILE_TYPES } from '../constants/media-file-types';
-import { CrudHelperService } from './crud-helper.service';
+import { CrudHelperService, FilterCombinator } from './crud-helper.service';
 import { ERROR_MESSAGES } from 'src/constants/error-messages';
 import qs from 'qs';
 import { ResolveS3UrlDto } from 'src/dtos/resolve-s3-url.dto';
@@ -234,29 +234,23 @@ export class FieldMetadataService implements OnApplicationBootstrap {
 
         // Create above query on pincode table using query builder
         var qb: SelectQueryBuilder<FieldMetadata> = await this.fieldMetadataRepo.createSecurityRuleAwareQueryBuilder(alias)
-        qb = await this.crudHelperService.buildFilterQuery(qb, basicFilterDto, alias);
 
-        // Get the records and the count
-        const [entities, count] = await qb.getManyAndCount();
+        if (basicFilterDto.groupBy?.length) {
+            const groupFilterQb = this.crudHelperService.buildFilterQuery(
+                qb, basicFilterDto, alias, undefined, undefined, undefined,
+                FilterCombinator.AND, false, false
+            );
+            return this.crudHelperService.executeGroupPipeline(
+                groupFilterQb,
+                basicFilterDto,
+                alias,
+                () => this.fieldMetadataRepo.createSecurityRuleAwareQueryBuilder(alias),
+            );
+        }
 
-        const currentPage = Math.floor(offset / limit) + 1;
-        const totalPages = Math.ceil(count / limit);
-
-        const nextPage = currentPage < totalPages ? currentPage + 1 : null;
-        const prevPage = currentPage > 1 ? currentPage - 1 : null;
-
-        const r = {
-            meta: {
-                totalRecords: count,
-                currentPage: currentPage,
-                nextPage: nextPage,
-                prevPage: prevPage,
-                totalPages: totalPages,
-                perPage: +limit,
-            },
-            records: entities
-        };
-        return r
+        const filteredQb = this.crudHelperService.buildFilterQuery(qb, basicFilterDto, alias);
+        const [entities, count] = await filteredQb.getManyAndCount();
+        return this.crudHelperService.pagedResponse(offset, limit, count, entities);
     }
 
     async findOne(id: any, query?: any) {
