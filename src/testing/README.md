@@ -143,6 +143,12 @@ that depend on that kind of state need a `ready` check that proves it works.
 Mobile scenarios (`type: "mobile"`) keep the legacy `session`, `saveSession`, `restoreFrom` (naming a scenario),
 `dependsOn` and `reset` behaviour. A run that contains a mobile scenario takes the legacy path.
 
+### Temporary legacy switch (`SOLIDX_TEST_RUNNER=legacy`)
+Setting `SOLIDX_TEST_RUNNER=legacy` sends a web or API run to the legacy runner as well. It is a temporary escape hatch for
+suites that still pass values from one scenario to another through the resource store (`util.require` on a value another
+scenario saves). Any other value, or no value, uses the independent runner. Remove the variable once the suite has moved to
+setups.
+
 ## Metadata Shape
 `TestingMetadata` lives under `testing` in module metadata JSON files.
 

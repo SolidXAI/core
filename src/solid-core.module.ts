@@ -1295,6 +1295,8 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     WorkflowRuntimeService,
     WorkflowNodeRegistryService,
     WorkflowExpressionService,
+    AgentRegistryService,
+    AgentRegistryRepository,
   ],
 })
 // Body-size limits live in bootstrapSolidApp (see SolidBootstrapOptions.bodyLimit).

@@ -476,3 +476,39 @@ describe("runFromMetadata browser sessions", () => {
     }, 60_000);
   });
 });
+
+describe("runFromMetadata SOLIDX_TEST_RUNNER", () => {
+  const previous = process.env.SOLIDX_TEST_RUNNER;
+  afterEach(() => {
+    if (previous === undefined) delete process.env.SOLIDX_TEST_RUNNER;
+    else process.env.SOLIDX_TEST_RUNNER = previous;
+  });
+
+  // The two runners report a dependent of a failed scenario differently: independent reports `blocked`, legacy `skip`.
+  async function dependentEvents(): Promise<Event[]> {
+    const events: Event[] = [];
+    await expect(
+      runFromMetadata({
+        scenarios: [fail("setup"), pass("child", { dependsOn: ["setup"] })],
+        reporter: recordingReporter(events),
+        failFast: false,
+      }),
+    ).rejects.toThrow();
+    return events.filter((e) => e.type === "blocked" || e.type === "skip");
+  }
+
+  it("uses the independent runner when the variable is unset", async () => {
+    delete process.env.SOLIDX_TEST_RUNNER;
+    expect(await dependentEvents()).toEqual([expect.objectContaining({ type: "blocked", id: "child" })]);
+  });
+
+  it("uses the legacy runner when the variable is legacy", async () => {
+    process.env.SOLIDX_TEST_RUNNER = "legacy";
+    expect(await dependentEvents()).toEqual([expect.objectContaining({ type: "skip", id: "child" })]);
+  });
+
+  it("ignores any other value", async () => {
+    process.env.SOLIDX_TEST_RUNNER = "independent";
+    expect(await dependentEvents()).toEqual([expect.objectContaining({ type: "blocked", id: "child" })]);
+  });
+});

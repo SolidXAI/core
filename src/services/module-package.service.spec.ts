@@ -395,4 +395,35 @@ describe('ModulePackageService', () => {
             await expect(service.exportModulePackage(MODULE, {})).rejects.toThrow('cannot list moduleMetadata');
         });
     });
+
+    describe('AgentHub catalog refresh after seed', () => {
+        const withAgentHub = (reseedCatalog: (authorization: string) => Promise<any>) =>
+            new ModulePackageService({} as any, {} as any, {} as any, { reseedCatalog } as any) as any;
+
+        it('asks AgentHub to reseed with the caller credentials and reports what it added', async () => {
+            const calls: string[] = [];
+            const target = withAgentHub(async (authorization) => {
+                calls.push(authorization);
+                return { created_agents: 1, created_tools: 28, created_skills: 14 };
+            });
+
+            await expect(target.refreshAgentHubCatalog('Bearer admin-jwt'))
+                .resolves.toBe('AgentHub catalog refreshed: 1 agents, 28 tools, 14 skills added.');
+            expect(calls).toEqual(['Bearer admin-jwt']);
+        });
+
+        it('stays silent when AgentHub is not in use or there is no caller', async () => {
+            await expect(withAgentHub(async () => null).refreshAgentHubCatalog('Bearer admin-jwt')).resolves.toBeNull();
+            await expect(withAgentHub(async () => { throw new Error('should not be called'); }).refreshAgentHubCatalog(undefined))
+                .resolves.toBeNull();
+            await expect((service as any).refreshAgentHubCatalog('Bearer admin-jwt')).resolves.toBeNull();
+        });
+
+        it('does not fail the import when AgentHub cannot reseed', async () => {
+            const target = withAgentHub(async () => { throw new Error('AgentHub admin role required'); });
+
+            await expect(target.refreshAgentHubCatalog('Bearer user-jwt')).resolves.toBe(
+                'AgentHub catalog not refreshed (AgentHub admin role required); restart AgentHub to load this module\'s agents.');
+        });
+    });
 });
