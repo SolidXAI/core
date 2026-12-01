@@ -22561,7 +22561,15 @@
             "type": "field",
             "attrs": {
               "name": "status",
-              "isSearchable": true
+              "isSearchable": true,
+              "viewWidget": "PillWidget",
+              "pillColorMap": {
+                "success": "#dcfce7",
+                "pending": "#fef3c7",
+                "denied": "#fed7aa",
+                "error": "#fee2e2",
+                "default": "#e5e7eb"
+              }
             }
           },
           {
@@ -22613,6 +22621,8 @@
           "name": "form-1",
           "label": "MCP Audit Log",
           "className": "grid",
+          "workflowField": "status",
+          "workflowFieldUpdateEnabled": false,
           "showAddFormButton": false,
           "showEditFormButton": false
         },
@@ -29372,6 +29382,8 @@
           "name": "form-1",
           "label": "Agent Process",
           "className": "grid",
+          "workflowField": "status",
+          "workflowFieldUpdateEnabled": false,
           "readonly": true,
           "showAddFormButton": false,
           "showEditFormButton": false,
@@ -29873,7 +29885,9 @@
         "attrs": {
           "name": "form-1",
           "label": "Agent Session",
-          "className": "grid"
+          "className": "grid",
+          "workflowField": "status",
+          "workflowFieldUpdateEnabled": false
         },
         "children": [
           {
@@ -31685,7 +31699,9 @@
         "attrs": {
           "name": "form-1",
           "label": "Agent Human Request",
-          "className": "grid"
+          "className": "grid",
+          "workflowField": "status",
+          "workflowFieldUpdateEnabled": false
         },
         "children": [
           {
