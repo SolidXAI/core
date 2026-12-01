@@ -3,6 +3,7 @@ import {
     Injectable,
     Logger,
     NotFoundException,
+    Optional,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { createHash } from 'crypto';
@@ -17,6 +18,7 @@ import { RunModulePackageSeedDto } from 'src/dtos/run-module-package-seed.dto';
 import { ModuleMetadata } from 'src/entities/module-metadata.entity';
 import { CommandService } from 'src/helpers/command.service';
 import { ModuleMetadataHelperService } from 'src/helpers/module-metadata-helper.service';
+import { AgentHubProcessManagerService } from 'src/services/agent-hub-process-manager.service';
 import {
     applyModuleSync,
     buildInstallAllCommand,
@@ -259,6 +261,8 @@ export class ModulePackageService {
         private readonly moduleMetadataHelperService: ModuleMetadataHelperService,
         @InjectDataSource()
         private readonly dataSource: DataSource,
+        @Optional()
+        private readonly agentHub?: AgentHubProcessManagerService,
     ) { }
 
     @DisallowInProduction()
@@ -606,7 +610,7 @@ export class ModulePackageService {
     }
 
     @DisallowInProduction()
-    async runSeed(transactionKey: string, dto: RunModulePackageSeedDto = {}) {
+    async runSeed(transactionKey: string, dto: RunModulePackageSeedDto = {}, authorization?: string) {
         const transaction = await this.loadTransaction(transactionKey);
         const moduleName = transaction.moduleName;
 
@@ -631,6 +635,7 @@ export class ModulePackageService {
             transaction.outputs.seed = [
                 `solidctl ${seedArgs.join(' ')} [success]`,
                 output,
+                await this.refreshAgentHubCatalog(authorization),
             ].filter(Boolean).join('\n');
             await this.writeStatusFile(transactionKey, transaction);
             await this.syncActiveTransactionPointer(transaction);
@@ -644,6 +649,20 @@ export class ModulePackageService {
             await this.writeStatusFile(transactionKey, transaction);
             await this.syncActiveTransactionPointer(transaction);
             return this.toStatusResponse(transaction);
+        }
+    }
+
+    // AgentHub seeds its built-in catalog (e.g. the Test Hub agent) only for modules installed when it starts, so
+    // after a module is seeded it is asked to seed again. A failure leaves the import done: the catalog is picked up
+    // on AgentHub's next start anyway.
+    private async refreshAgentHubCatalog(authorization?: string): Promise<string | null> {
+        if (!this.agentHub || !authorization) return null;
+        try {
+            const counts = await this.agentHub.reseedCatalog(authorization);
+            return counts ? `AgentHub catalog refreshed: ${counts.created_agents ?? 0} agents, ${counts.created_tools ?? 0} tools, ${counts.created_skills ?? 0} skills added.` : null;
+        } catch (error: any) {
+            this.logger.warn(`AgentHub catalog refresh failed: ${error?.message ?? error}`);
+            return `AgentHub catalog not refreshed (${error?.message ?? 'unknown error'}); restart AgentHub to load this module's agents.`;
         }
     }
 
