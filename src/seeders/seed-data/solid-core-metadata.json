@@ -29145,6 +29145,19 @@
           ],
           "enableGlobalSearch": true,
           "create": false,
+          "headerButtons": [
+            {
+              "attrs": {
+                "label": "Stop selected",
+                "icon": "pi pi-stop-circle",
+                "action": "AgentProcessBulkStopHeaderAction",
+                "actionInContextMenu": false,
+                "openInPopup": true,
+                "closable": true,
+                "popupWidth": "460px"
+              }
+            }
+          ],
           "edit": false,
           "delete": false,
           "rowButtons": [
