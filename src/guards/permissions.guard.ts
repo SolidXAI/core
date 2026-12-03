@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { Observable } from 'rxjs';
 import { ActiveUserData } from '../interfaces/active-user-data.interface';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { SKIP_PERMISSIONS_KEY } from '../decorators/skip-permissions.decorator';
 import { REQUEST_USER_KEY } from "../constants";
 
 @Injectable()
@@ -13,7 +14,8 @@ export class PermissionsGuard implements CanActivate {
 
     canActivate(context: ExecutionContext): boolean | Promise<boolean> | Observable<boolean> {
         const isPublic = this.reflector.get(IS_PUBLIC_KEY, context.getHandler());
-        if (isPublic) {
+        const skipPermissions = this.reflector.get(SKIP_PERMISSIONS_KEY, context.getHandler());
+        if (isPublic || skipPermissions) {
             return true;
         }
 

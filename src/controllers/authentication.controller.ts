@@ -3,6 +3,9 @@ import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import { ActiveUser } from "../decorators/active-user.decorator";
 import { Public } from '../decorators/public.decorator';
+import { SkipPermissions } from '../decorators/skip-permissions.decorator';
+import { Auth } from '../decorators/auth.decorator';
+import { AuthType } from '../enums/auth-type.enum';
 import { ChangePasswordDto } from "../dtos/change-password.dto";
 import { ConfirmForgotPasswordDto } from '../dtos/confirm-forgot-password.dto';
 import { CreateApiKeyDto } from '../dtos/create-api-key.dto';
@@ -158,7 +161,9 @@ export class AuthenticationController {
         return this.apiKeyService.updateKey(id, activeUser.sub, dto);
     }
 
-    // @Public()
+    // The API key guard validates the key; no role permission is needed to identify its owner.
+    @Auth(AuthType.ApiKey)
+    @SkipPermissions()
     @ApiHeader({ name: 'solidx-api-key', required: true, description: 'API key for authenticating the request' })
     @Get('api-keys/me')
     async apiKeyMe(@Headers('solidx-api-key') apiKey: string) {
