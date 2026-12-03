@@ -29379,7 +29379,8 @@
               "sortable": true
             }
           }
-        ]
+        ],
+        "onBeforeListDataLoad": "agentProcessDefaultReadyFilterOnBeforeListDataLoad"
       }
     },
     {
@@ -29900,7 +29901,9 @@
           "label": "Agent Session",
           "className": "grid",
           "workflowField": "status",
-          "workflowFieldUpdateEnabled": false
+          "workflowFieldUpdateEnabled": false,
+          "showAddFormButton": false,
+          "showEditFormButton": false
         },
         "children": [
           {
@@ -32788,6 +32791,231 @@
           {
             "status": {
               "$eq": "cancelled"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Sessions: Queued",
+      "description": "Show agent sessions with Queued status.",
+      "modelUserKey": "agentSession",
+      "viewUserKey": "agentSession-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "queued"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Sessions: Active",
+      "description": "Show agent sessions with Active status.",
+      "modelUserKey": "agentSession",
+      "viewUserKey": "agentSession-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "active"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Sessions: Running",
+      "description": "Show agent sessions with Running status.",
+      "modelUserKey": "agentSession",
+      "viewUserKey": "agentSession-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "running"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Sessions: Awaiting Input",
+      "description": "Show agent sessions with Awaiting Input status.",
+      "modelUserKey": "agentSession",
+      "viewUserKey": "agentSession-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "awaiting_input"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Sessions: Awaiting Approval",
+      "description": "Show agent sessions with Awaiting Approval status.",
+      "modelUserKey": "agentSession",
+      "viewUserKey": "agentSession-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "awaiting_approval"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Sessions: Completed",
+      "description": "Show agent sessions with Completed status.",
+      "modelUserKey": "agentSession",
+      "viewUserKey": "agentSession-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "completed"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Sessions: Failed",
+      "description": "Show agent sessions with Failed status.",
+      "modelUserKey": "agentSession",
+      "viewUserKey": "agentSession-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "failed"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Sessions: Cancelled",
+      "description": "Show agent sessions with Cancelled status.",
+      "modelUserKey": "agentSession",
+      "viewUserKey": "agentSession-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "cancelled"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Sessions: Expired",
+      "description": "Show agent sessions with Expired status.",
+      "modelUserKey": "agentSession",
+      "viewUserKey": "agentSession-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "expired"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Processes: Starting",
+      "description": "Show agent processes with Starting status.",
+      "modelUserKey": "agentProcess",
+      "viewUserKey": "agentProcess-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "starting"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Processes: Ready",
+      "description": "Show agent processes with Ready status.",
+      "modelUserKey": "agentProcess",
+      "viewUserKey": "agentProcess-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "ready"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Processes: Draining",
+      "description": "Show agent processes with Draining status.",
+      "modelUserKey": "agentProcess",
+      "viewUserKey": "agentProcess-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "draining"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Processes: Stopped",
+      "description": "Show agent processes with Stopped status.",
+      "modelUserKey": "agentProcess",
+      "viewUserKey": "agentProcess-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "stopped"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Processes: Dead",
+      "description": "Show agent processes with Dead status.",
+      "modelUserKey": "agentProcess",
+      "viewUserKey": "agentProcess-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "dead"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Processes: Failed",
+      "description": "Show agent processes with Failed status.",
+      "modelUserKey": "agentProcess",
+      "viewUserKey": "agentProcess-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "failed"
             }
           }
         ]
