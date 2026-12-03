@@ -218,7 +218,7 @@ export class AgentToolRegistryService extends AgentConfigCatalogService<AgentToo
     isUpdate = false,
   ): Promise<AgentToolRegistry> {
     const existing = await this.repo.findOne({ where: { id } });
-    const changed = existing && ['sourceCode', 'name', 'type'].some(
+    const changed = existing && ['sourceCode', 'name', 'type', 'description'].some(
       (key) => updateDto[key] !== undefined && updateDto[key] !== existing[key],
     );
     if (!changed && updateDto.status === 'active' && existing?.status !== 'active'
