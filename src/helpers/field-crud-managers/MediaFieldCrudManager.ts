@@ -145,7 +145,16 @@ export class MediaFieldCrudManager implements FieldCrudManager {
                 const fieldFile = fieldFiles[i];
 
                 const resolvedType = this.resolveMediaType(fieldFile);
-                if (!resolvedType || !allowedFileTypes.includes(resolvedType)) {
+                const extension = getLowercaseFileExtension(getUploadedFileName(fieldFile));
+                const extensionMediaTypes = extension ? EXT_TO_MEDIA_TYPES[extension] : undefined;
+                // OGG and WebM can validly be either audio or video. Browser/Multer MIME
+                // detection is not reliable enough to choose the category for shared
+                // containers, so honour the field's configured category when the
+                // extension supports it (while still rejecting unrelated extensions).
+                const fieldResolvedType = resolvedType && extensionMediaTypes && extensionMediaTypes.length > 1
+                    ? extensionMediaTypes.find(type => allowedFileTypes.includes(type)) ?? resolvedType
+                    : resolvedType;
+                if (!fieldResolvedType || !allowedFileTypes.includes(fieldResolvedType)) {
                     errors.push({
                         field: this.options.fieldName,
                         error: `${this.getFieldLabel()} file type not allowed. ` +
