@@ -29735,12 +29735,6 @@
           {
             "type": "field",
             "attrs": {
-              "name": "id"
-            }
-          },
-          {
-            "type": "field",
-            "attrs": {
               "name": "sessionId",
               "isSearchable": true,
               "sortable": true
@@ -29757,28 +29751,15 @@
           {
             "type": "field",
             "attrs": {
-              "name": "configVersion",
-              "sortable": true,
-              "viewWidget": "AgentSessionConfigVersionListWidget"
-            }
-          },
-          {
-            "type": "field",
-            "attrs": {
               "name": "agent"
             }
           },
           {
             "type": "field",
             "attrs": {
-              "name": "process"
-            }
-          },
-          {
-            "type": "field",
-            "attrs": {
-              "name": "runtime",
-              "sortable": true
+              "name": "configVersion",
+              "sortable": true,
+              "viewWidget": "AgentSessionConfigVersionListWidget"
             }
           },
           {
@@ -29815,12 +29796,6 @@
                 "expired": "#e5e7eb",
                 "default": "#e5e7eb"
               }
-            }
-          },
-          {
-            "type": "field",
-            "attrs": {
-              "name": "inputs"
             }
           },
           {
