@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Param, UploadedFiles, UseInterceptors, Put, Get, Query, Delete, Patch, ParseIntPipe, Headers, UnauthorizedException, Header, ForbiddenException } from '@nestjs/common';
+import { Controller, Post, Body, Param, UploadedFiles, UseInterceptors, Put, Get, Query, Delete, Patch, ParseIntPipe, Headers, UnauthorizedException, Header, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { AnyFilesInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { AgentSessionService } from '../services/agent-session.service';
@@ -37,6 +37,23 @@ export class AgentSessionController {
                 @ActiveUser() activeUser: ActiveUserData) {
     this.ensureAdmin(activeUser);
     return this.service.deleteOldData(agentId, olderThanDays == null ? null : Number(olderThanDays));
+  }
+
+  @ApiBearerAuth('jwt')
+  @Post('cancel-selected')
+  async cancelSelected(@Body() body: { ids?: unknown }, @Headers('authorization') authorization: string,
+                       @ActiveUser() activeUser: ActiveUserData) {
+    this.ensureAdmin(activeUser);
+    if (!Array.isArray(body?.ids) || body.ids.length === 0 || body.ids.length > 2000 ||
+        body.ids.some((id) => typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0)) {
+      throw new BadRequestException('ids must contain between 1 and 2000 positive integer session IDs.');
+    }
+    const ids = [...new Set(body.ids as number[])];
+    const sessionIds = await this.service.getAwaitingInputAgentHubSessionIds(ids);
+    const runtimeResult = sessionIds.length
+      ? await this.manager.cancelSelectedJobSessions(this.bearer(authorization), sessionIds)
+      : { cancelled: 0 };
+    return { requested: ids.length, cancelled: runtimeResult.cancelled, skipped: ids.length - runtimeResult.cancelled };
   }
 
   @ApiBearerAuth('jwt')

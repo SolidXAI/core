@@ -29717,6 +29717,17 @@
                 "popupClassName": "solid-agent-session-compare-popup",
                 "customComponentIsSystem": true
               }
+            },
+            {
+              "attrs": {
+                "label": "Cancel Selected",
+                "action": "AgentSessionExpireSelectedHeaderAction",
+                "actionInContextMenu": false,
+                "openInPopup": true,
+                "closable": true,
+                "popupWidth": "520px",
+                "customComponentIsSystem": true
+              }
             }
           ]
         },
@@ -30153,7 +30164,20 @@
           "enableGlobalSearch": true,
           "create": true,
           "edit": true,
-          "delete": true
+          "delete": true,
+          "headerButtons": [
+            {
+              "attrs": {
+                "label": "Cancel Selected",
+                "action": "AgentSessionExpireSelectedHeaderAction",
+                "actionInContextMenu": false,
+                "openInPopup": true,
+                "closable": true,
+                "popupWidth": "520px",
+                "customComponentIsSystem": true
+              }
+            }
+          ]
         },
         "children": [
           {

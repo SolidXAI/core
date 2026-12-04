@@ -29,6 +29,19 @@ export class AgentSessionService extends CRUDService<AgentSession>{
    super(entityManager, repo, 'agentSession', 'agent-hub', moduleRef);
  }
 
+  async getAwaitingInputAgentHubSessionIds(ids: number[]): Promise<string[]> {
+    if (!ids.length) return [];
+    const sessions = await this.entityManager.getRepository(AgentSession).createQueryBuilder('session')
+      .select('session.sessionId', 'sessionId')
+      .where('session.id IN (:...ids)', { ids })
+      .andWhere('session.status = :status', { status: 'awaiting_input' })
+      .andWhere('session.runtime = :runtime', { runtime: 'agentHub' })
+      .andWhere('session.deletedAt IS NULL')
+      .andWhere('session.sessionId IS NOT NULL')
+      .getRawMany();
+    return sessions.map((session) => String(session.sessionId));
+  }
+
   private async oldDataCandidates(entityManager: EntityManager, agentId: number, olderThanDays: number | null) {
     if (olderThanDays !== null && (!Number.isInteger(olderThanDays) || olderThanDays < 1)) {
       throw new BadRequestException('olderThanDays must be a whole number greater than zero.');

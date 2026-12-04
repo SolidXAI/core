@@ -91,6 +91,12 @@ export class AgentHubProcessManagerService {
     return this.request('POST', `/api/job-sessions/${encodeURIComponent(sessionId)}/cancel`, authorization);
   }
 
+  cancelSelectedJobSessions(authorization: string, sessionIds: string[]) {
+    return this.request<{ requested: number; cancelled: number; skipped: number }>(
+      'POST', '/api/job-sessions/cancel-selected', authorization, { sessionIds },
+    );
+  }
+
   async stopProcess(processId: string, authorization: string): Promise<{ status: string }> {
     const processes = await this.listProcesses(authorization);
     const process = processes.find((item) => String(item.id) === processId);
