@@ -1078,6 +1078,12 @@ export class ChatterMessageService extends CRUDService<ChatterMessage> {
     }
 
     async postAuditMessageOnDelete(modelName: string, databaseEntity: any, messageQueue: boolean = false, userId?: number | null) {
+        // Bulk deletes may enqueue an audit event without the deleted row snapshot.
+        // There is no field history to record in that case, so skip the audit message.
+        if (!databaseEntity) {
+            return;
+        }
+
         const model = await this.modelMetadataRepo.findOne({
             where: {
                 singularName: lowerFirst(modelName)

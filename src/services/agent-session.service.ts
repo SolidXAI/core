@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { ModuleRef  } from "@nestjs/core";
-import { Brackets, EntityManager, In } from 'typeorm';
+import { Brackets, EntityManager } from 'typeorm';
 import { CRUDService } from './crud.service';
 import { AgentSession } from '../entities/agent-session.entity';
 import { AgentSessionRepository } from '../repository/agent-session.repository';
@@ -167,57 +167,129 @@ export class AgentSessionService extends CRUDService<AgentSession>{
   }
 
   async deleteOldData(agentId: number, olderThanDays: number | null) {
-    return this.entityManager.transaction(async (manager) => {
-      const agent = await manager.getRepository(AgentRegistry).findOne({ where: { id: agentId } });
-      if (!agent) throw new NotFoundException('Agent not found.');
-      const candidates = await this.oldDataCandidates(manager, agentId, olderThanDays);
-      const orphans = await this.orphanDataCandidates(manager, olderThanDays, candidates.sessionIds);
-      const { sessionIds, deletableProcessIds } = candidates;
-      const orphanSessionIds = orphans.sessionIds;
-      const cutoff = olderThanDays === null ? null : new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000);
-      const deleteOrphanRows = (entity: any, isJob = false) => this.deleteRowsInBatches(manager, entity, (query) => {
-        query.andWhere(new Brackets((candidate) => {
-          candidate.where(isJob ? '(row.session_id IS NULL AND row.agent_id IS NULL)' : 'row.session_id IS NULL');
-          if (cutoff) candidate.andWhere('row.created_at < :cutoff', { cutoff });
-          if (orphanSessionIds.length) candidate.orWhere('row.session_id IN (:...orphanSessionIds)', { orphanSessionIds });
-        }));
-      });
-      const deleteLinkedRows = (entity: any) => sessionIds.length
-        ? this.deleteRowsInBatches(manager, entity, (query) => query.andWhere('row.session_id IN (:...sessionIds)', { sessionIds }))
-        : Promise.resolve(0);
-      const deleteSessionIds = async (ids: number[]) => {
-        let deleted = 0;
-        for (let offset = 0; offset < ids.length; offset += 500) {
-          const batch = ids.slice(offset, offset + 500);
-          const result = await manager.getRepository(AgentSession).delete({ id: In(batch) });
-          deleted += result.affected ?? batch.length;
+    if (olderThanDays !== null && (!Number.isInteger(olderThanDays) || olderThanDays < 1)) {
+      throw new BadRequestException('olderThanDays must be a whole number greater than zero.');
+    }
+    const agent = await this.entityManager.getRepository(AgentRegistry).findOne({ where: { id: agentId } });
+    if (!agent) throw new NotFoundException('Agent not found.');
+
+    const cutoff = olderThanDays === null ? null : new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000);
+    const sessionStatuses = ['completed', 'failed', 'cancelled', 'expired'];
+    const childEntities = [
+      { entity: AgentEvent, key: 'events' },
+      { entity: AgentSessionCheckpoint, key: 'checkpoints' },
+      { entity: AgentHumanRequest, key: 'humanRequests' },
+      { entity: AgentJob, key: 'jobs' },
+      { entity: AgentContextArchive, key: 'contextArchives' },
+      { entity: AgentBrowserSession, key: 'browserSessions' },
+    ];
+    const deletedOrphanChildren = {
+      events: 0,
+      checkpoints: 0,
+      jobs: 0,
+      humanRequests: 0,
+      contextArchives: 0,
+      browserSessions: 0,
+    };
+    let deletedSessions = 0;
+    let afterId = 0;
+
+    while (true) {
+      const result = await this.entityManager.transaction(async (manager) => {
+        const sessionQuery = manager.getRepository(AgentSession).createQueryBuilder('session')
+          .leftJoin('session.agentHumanRequests', 'pendingRequest', 'pendingRequest.status = :pendingStatus', { pendingStatus: 'pending' })
+          .leftJoin('session.agentBrowserSessions', 'activeBrowser', 'activeBrowser.status <> :releasedStatus', { releasedStatus: 'released' })
+          .where('session.id > :afterId', { afterId })
+          .andWhere('session.status IN (:...sessionStatuses)', { sessionStatuses })
+          .andWhere('session.deletedAt IS NULL')
+          .andWhere('pendingRequest.id IS NULL')
+          .andWhere('activeBrowser.id IS NULL')
+          .andWhere(new Brackets((scope) => scope
+            .where('session.agent_id = :agentId', { agentId })
+            .orWhere('session.agent_id IS NULL')));
+        if (cutoff) sessionQuery.andWhere('session.lastActiveAt < :cutoff', { cutoff });
+
+        const sessionRows = await sessionQuery
+          .select('session.id', 'id')
+          .addSelect('session.agent_id', 'agentId')
+          .distinct(true)
+          .orderBy('session.id', 'ASC')
+          .take(500)
+          .getRawMany();
+        if (!sessionRows.length) return null;
+
+        const sessionIds = sessionRows.map((row) => Number(row.id));
+        const orphanSessionIds = sessionRows
+          .filter((row) => row.agentId === null || row.agentId === undefined)
+          .map((row) => Number(row.id));
+        const linkedSessionIds = sessionRows
+          .filter((row) => row.agentId !== null && row.agentId !== undefined)
+          .map((row) => Number(row.id));
+
+        for (const child of childEntities) {
+          if (orphanSessionIds.length) {
+            deletedOrphanChildren[child.key] += await this.deleteRowsInBatches(
+              manager,
+              child.entity,
+              (query) => query.andWhere('row.session_id IN (:...sessionIds)', { sessionIds: orphanSessionIds }),
+            );
+          }
+          if (linkedSessionIds.length) {
+            await this.deleteRowsInBatches(
+              manager,
+              child.entity,
+              (query) => query.andWhere('row.session_id IN (:...sessionIds)', { sessionIds: linkedSessionIds }),
+            );
+          }
         }
-        return deleted;
-      };
-      const deletedOrphanChildren = {
-        events: await deleteOrphanRows(AgentEvent),
-        checkpoints: await deleteOrphanRows(AgentSessionCheckpoint),
-        humanRequests: await deleteOrphanRows(AgentHumanRequest),
-        jobs: await deleteOrphanRows(AgentJob, true),
-        contextArchives: await deleteOrphanRows(AgentContextArchive),
-        browserSessions: await deleteOrphanRows(AgentBrowserSession),
-      };
-      await deleteLinkedRows(AgentEvent);
-      await deleteLinkedRows(AgentSessionCheckpoint);
-      await deleteLinkedRows(AgentHumanRequest);
-      await deleteLinkedRows(AgentJob);
-      await deleteLinkedRows(AgentBrowserSession);
-      await deleteLinkedRows(AgentContextArchive);
-      const deletedSessions = (await deleteSessionIds(sessionIds)) + (await deleteSessionIds(orphanSessionIds));
-      const allProcessIds = [...new Set([...deletableProcessIds, ...orphans.processIds])];
-      let deletedProcesses = 0;
-      for (let offset = 0; offset < allProcessIds.length; offset += 500) {
-        const batch = allProcessIds.slice(offset, offset + 500);
-        const result = await manager.getRepository(AgentProcess).delete({ id: In(batch) });
-        deletedProcesses += result.affected ?? batch.length;
-      }
-      return { deletedSessions, deletedProcesses, deletedOrphanChildren };
-    });
+
+        const deletedResult = await manager.getRepository(AgentSession)
+          .createQueryBuilder().delete().where('id IN (:...sessionIds)', { sessionIds }).execute();
+        return { sessionIds, deleted: deletedResult.affected ?? sessionIds.length };
+      });
+
+      if (!result) break;
+      deletedSessions += result.deleted;
+      afterId = result.sessionIds[result.sessionIds.length - 1];
+    }
+
+    const detachedEntities = [
+      { entity: AgentEvent, key: 'events', isJob: false },
+      { entity: AgentSessionCheckpoint, key: 'checkpoints', isJob: false },
+      { entity: AgentHumanRequest, key: 'humanRequests', isJob: false },
+      { entity: AgentJob, key: 'jobs', isJob: true },
+      { entity: AgentContextArchive, key: 'contextArchives', isJob: false },
+      { entity: AgentBrowserSession, key: 'browserSessions', isJob: false },
+    ];
+    for (const child of detachedEntities) {
+      deletedOrphanChildren[child.key] += await this.entityManager.transaction((manager) =>
+        this.deleteRowsInBatches(manager, child.entity, (query) => {
+          query.andWhere('row.session_id IS NULL');
+          if (child.isJob) query.andWhere('row.agent_id IS NULL');
+          if (cutoff) query.andWhere('row.created_at < :cutoff', { cutoff });
+        }),
+      );
+    }
+
+    const processQuery = this.entityManager.getRepository(AgentProcess).createQueryBuilder('process')
+      .where(new Brackets((scope) => scope
+        .where('process.agent_id = :agentId', { agentId })
+        .orWhere('process.agent_id IS NULL')))
+      .andWhere('process.status IN (:...processStatuses)', { processStatuses: ['stopped', 'dead', 'failed'] })
+      .andWhere('process.open_sessions = 0')
+      .andWhere('process.running_turns = 0')
+      .andWhere((query) => 'NOT EXISTS (SELECT 1 FROM "ss_agent_session" remaining WHERE remaining.process_id = process.id)');
+    if (cutoff) processQuery.andWhere('COALESCE(process.stopped_at, process.heartbeat_at, process.started_at) < :cutoff', { cutoff });
+    const processIds = (await processQuery.select('process.id', 'id').getRawMany()).map((row) => Number(row.id));
+    let deletedProcesses = 0;
+    for (let offset = 0; offset < processIds.length; offset += 500) {
+      const ids = processIds.slice(offset, offset + 500);
+      const result = await this.entityManager.getRepository(AgentProcess)
+        .createQueryBuilder().delete().where('id IN (:...ids)', { ids }).execute();
+      deletedProcesses += result.affected ?? ids.length;
+    }
+
+    return { deletedSessions, deletedProcesses, deletedOrphanChildren };
   }
 
   async getMessages(sessionId: number, page: number, pageSize: number, activeUser: ActiveUserData) {
