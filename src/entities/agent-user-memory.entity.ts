@@ -5,8 +5,8 @@ import { AgentRegistry } from './agent-registry.entity';
 import { AgentSession } from './agent-session.entity';
 
 @Entity('ss_agent_user_memory')
+@Index('ix_ss_agent_user_memory_owner_recent', ['user', 'agent', 'deletedAt', 'updatedAt', 'id'])
 export class AgentUserMemory extends CommonEntity {
-    @Index('ix_ss_agent_user_memory_user_id')
     @ManyToOne(() => User, { onDelete: 'CASCADE', nullable: false })
     @JoinColumn()
     user: User;

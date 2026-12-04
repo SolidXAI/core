@@ -7,8 +7,10 @@ import { getColumnType, getCurrentTimestampDefault } from 'src/helpers/typeorm-d
 
 @Entity('ss_agent_job')
 @Index(['agent', 'status', 'queuedAt'])
+@Index('ix_ss_agent_job_agent_idempotency', ['agent', 'idempotencyKey'])
+@Index('ix_ss_agent_job_agent_status_lease_expiry', ['agent', 'status', 'leaseExpiresAt'])
+@Index('ix_ss_agent_job_session_deleted_id', ['session', 'deletedAt', 'id'])
 export class AgentJob extends CommonEntity {
-    @Index('ix_ss_agent_job_session_id')
     @ManyToOne(() => AgentSession, { onDelete: "SET NULL", nullable: true })
     @JoinColumn()
     session: AgentSession;

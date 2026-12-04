@@ -5,7 +5,7 @@ import { AgentJob } from './agent-job.entity'
 import { getColumnType } from 'src/helpers/typeorm-db-helper';
 
 @Entity('ss_agent_human_request')
-@Index('ix_ss_agent_human_request_session_status', ['session', 'status'])
+@Index('ix_ss_agent_human_request_session_status_id', ['session', 'status', 'id'])
 export class AgentHumanRequest extends CommonEntity {
     @ManyToOne(() => AgentSession, { onDelete: "SET NULL", nullable: true })
     @JoinColumn()

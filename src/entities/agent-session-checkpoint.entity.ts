@@ -3,8 +3,8 @@ import { Entity, Index, JoinColumn, ManyToOne, Column } from 'typeorm';
 import { AgentSession } from './agent-session.entity'
 
 @Entity('ss_agent_session_checkpoint')
+@Index('ix_ss_agent_session_checkpoint_session_seq', ['session', 'seq'])
 export class AgentSessionCheckpoint extends CommonEntity {
-    @Index('ix_ss_agent_session_checkpoint_session_id')
     @ManyToOne(() => AgentSession, { onDelete: "SET NULL", nullable: true })
     @JoinColumn()
     session: AgentSession;
