@@ -6,6 +6,7 @@ import { getColumnType } from 'src/helpers/typeorm-db-helper';
 
 @Entity('ss_agent_tool')
 export class AgentTool extends CommonEntity {
+    @Index('ix_ss_agent_tool_agent_registry_id')
     @ManyToOne(() => AgentRegistry, { onDelete: "CASCADE", nullable: false })
     @JoinColumn()
     agentRegistry: AgentRegistry;
@@ -13,6 +14,7 @@ export class AgentTool extends CommonEntity {
     @RelationId((agentTool: AgentTool) => agentTool.agentRegistry)
     agentRegistryId: number;
 
+    @Index('ix_ss_agent_tool_registry_id')
     @ManyToOne(() => AgentToolRegistry, { onDelete: "CASCADE", nullable: false })
     @JoinColumn()
     agentToolRegistry: AgentToolRegistry;

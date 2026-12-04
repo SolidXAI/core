@@ -13,6 +13,7 @@ import { getColumnType, getCurrentTimestampDefault } from 'src/helpers/typeorm-d
 
 @Entity('ss_agent_session')
 @Index(['user', 'trigger', 'lastActiveAt'])
+@Index('ix_ss_agent_session_agent_status_last_active', ['agent', 'status', 'lastActiveAt'])
 export class AgentSession extends CommonEntity {
     @Index({ unique: true })
     @Column({ type: "varchar", nullable: true })

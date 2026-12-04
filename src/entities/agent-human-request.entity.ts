@@ -1,15 +1,17 @@
 import { CommonEntity } from 'src/entities/common.entity';
-import { Entity, JoinColumn, ManyToOne, Column } from 'typeorm';
+import { Entity, Index, JoinColumn, ManyToOne, Column } from 'typeorm';
 import { AgentSession } from './agent-session.entity';
 import { AgentJob } from './agent-job.entity'
 import { getColumnType } from 'src/helpers/typeorm-db-helper';
 
 @Entity('ss_agent_human_request')
+@Index('ix_ss_agent_human_request_session_status', ['session', 'status'])
 export class AgentHumanRequest extends CommonEntity {
     @ManyToOne(() => AgentSession, { onDelete: "SET NULL", nullable: true })
     @JoinColumn()
     session: AgentSession;
 
+    @Index('ix_ss_agent_human_request_job_id')
     @ManyToOne(() => AgentJob, { onDelete: "SET NULL", nullable: true })
     @JoinColumn()
     job: AgentJob;

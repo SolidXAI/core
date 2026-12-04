@@ -6,6 +6,7 @@ import { AgentSession } from './agent-session.entity'
 import { getColumnType, getCurrentTimestampDefault } from 'src/helpers/typeorm-db-helper';
 
 @Entity('ss_agent_process')
+@Index('ix_ss_agent_process_agent_status', ['agent', 'status'])
 export class AgentProcess extends CommonEntity {
     @ManyToOne(() => AgentRegistry, { onDelete: "SET NULL", nullable: true })
     @JoinColumn()
