@@ -4,6 +4,7 @@ import { getColumnType } from 'src/helpers/typeorm-db-helper';
 import { AgentSession } from './agent-session.entity';
 
 @Entity({ name: 'ss_agent_events' })
+@Index('idx_agent_events_session_event', ['session', 'eventType'])
 export class AgentEvent extends CommonEntity {
 
   @Column({ })
