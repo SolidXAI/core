@@ -83,6 +83,14 @@ export class AgentHubProcessManagerService {
       authorization, answer);
   }
 
+  messageJobSession(authorization: string, sessionId: string, text: string) {
+    return this.request('POST', `/api/job-sessions/${encodeURIComponent(sessionId)}/messages`, authorization, { text });
+  }
+
+  cancelJobSession(authorization: string, sessionId: string) {
+    return this.request('POST', `/api/job-sessions/${encodeURIComponent(sessionId)}/cancel`, authorization);
+  }
+
   async stopProcess(processId: string, authorization: string): Promise<{ status: string }> {
     const processes = await this.listProcesses(authorization);
     const process = processes.find((item) => String(item.id) === processId);

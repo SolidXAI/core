@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Param, UploadedFiles, UseInterceptors, Put, Get, Query, Delete, Patch, ParseIntPipe, Headers, UnauthorizedException, Header } from '@nestjs/common';
+import { Controller, Post, Body, Param, UploadedFiles, UseInterceptors, Put, Get, Query, Delete, Patch, ParseIntPipe, Headers, UnauthorizedException, Header, ForbiddenException } from '@nestjs/common';
 import { AnyFilesInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { AgentSessionService } from '../services/agent-session.service';
@@ -17,6 +17,26 @@ export class AgentSessionController {
   private bearer(authorization?: string) {
     if (!authorization?.startsWith('Bearer ')) throw new UnauthorizedException();
     return authorization;
+  }
+
+  private ensureAdmin(activeUser: ActiveUserData) {
+    if (!activeUser?.roles?.includes('Admin')) throw new ForbiddenException('Admin role required.');
+  }
+
+  @ApiBearerAuth('jwt')
+  @Get('old-data/:agentId')
+  previewOldData(@Param('agentId', ParseIntPipe) agentId: number, @Query('olderThanDays') olderThanDays: string,
+                 @ActiveUser() activeUser: ActiveUserData) {
+    this.ensureAdmin(activeUser);
+    return this.service.previewOldData(agentId, olderThanDays == null ? null : Number(olderThanDays));
+  }
+
+  @ApiBearerAuth('jwt')
+  @Post('old-data/:agentId')
+  deleteOldData(@Param('agentId', ParseIntPipe) agentId: number, @Query('olderThanDays') olderThanDays: string,
+                @ActiveUser() activeUser: ActiveUserData) {
+    this.ensureAdmin(activeUser);
+    return this.service.deleteOldData(agentId, olderThanDays == null ? null : Number(olderThanDays));
   }
 
   @ApiBearerAuth('jwt')
@@ -65,6 +85,19 @@ export class AgentSessionController {
   answerInboxRun(@Headers('authorization') authorization: string, @Param('sessionId') sessionId: string,
                  @Param('requestId', ParseIntPipe) requestId: number, @Body() answer: unknown) {
     return this.manager.answerJobSession(this.bearer(authorization), sessionId, requestId, answer);
+  }
+
+  @ApiBearerAuth('jwt')
+  @Post('inbox/:sessionId/messages')
+  messageInboxRun(@Headers('authorization') authorization: string, @Param('sessionId') sessionId: string,
+                  @Body('text') text: string) {
+    return this.manager.messageJobSession(this.bearer(authorization), sessionId, text);
+  }
+
+  @ApiBearerAuth('jwt')
+  @Post('inbox/:sessionId/cancel')
+  cancelInboxRun(@Headers('authorization') authorization: string, @Param('sessionId') sessionId: string) {
+    return this.manager.cancelJobSession(this.bearer(authorization), sessionId);
   }
 
   @ApiBearerAuth("jwt")
