@@ -100,7 +100,8 @@
     var frame = document.createElement("iframe");
     frame.title = options.title || "Agent chat";
     frame.referrerPolicy = "no-referrer";
-    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-downloads allow-popups");
+    // Linked PDFs need an independent tab so Chrome's viewer does not inherit the iframe sandbox.
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox");
     panel.appendChild(frame);
     function emitError(error) {
       if (destroyed) return;
