@@ -11,6 +11,7 @@ import { PollerService } from 'src/services/poller.service';
 import { toMobileAdapterOptions } from '../../testing/adapters/mobile/run-options';
 import { runFromMetadata } from '../../testing/runner/run-from-metadata';
 import { registerRunCancellation, releaseRunCancellation } from '../../testing/runner/run-cancellation';
+import { getRunFrameSink } from '../../testing/runner/run-live-frames';
 import { readScenarioFiles, readScenariosFile } from '../../testing/runner/read-scenarios-file';
 import {
   LifecycleWebhookReporter,
@@ -84,6 +85,7 @@ export class TestRunQueueSubscriberDatabase extends DatabaseSubscriber<TestRunJo
 
         let scenarios = p.scenarios;
         let data = p.data;
+        let setups = p.setups;
         const scenarioPaths = Array.isArray(p.scenarioPaths) && p.scenarioPaths.length ? p.scenarioPaths : null;
         if (scenarioPaths || p.scenariosPath) {
             const source = scenarioPaths ? `${scenarioPaths.length} scenario file(s)` : p.scenariosPath;
@@ -99,6 +101,8 @@ export class TestRunQueueSubscriberDatabase extends DatabaseSubscriber<TestRunJo
             }
             scenarios = read.scenarios;
             data = read.data ?? data;
+            // A payload without setups takes the ones from the scenarios file, if it has any.
+            setups = p.setups ?? read.setups;
             this.testRunLogger.debug(`Test run ${p.runId} loaded ${scenarios.length} scenario(s) from ${source}`);
         }
 
@@ -115,16 +119,21 @@ export class TestRunQueueSubscriberDatabase extends DatabaseSubscriber<TestRunJo
                 signal,
                 scenarios,
                 data,
+                setups,
+                order: p.order,
+                shuffleSeed: p.shuffleSeed,
+                applicationKey: p.applicationKey,
                 includeTags: p.includeTags,
                 scenarioIds: p.scenarioIds,
                 skipScenarioIds: p.skipScenarioIds,
                 reporter,
                 env: p.variables,
                 api: { baseUrl: p.baseUrl },
-                ui: { baseUrl: p.uiBaseUrl, headless: p.headless ?? true, capture: p.capture, recordVideo: p.recordVideo ?? true, healing: p.healing, viewport: p.viewport },
+                ui: { baseUrl: p.uiBaseUrl, headless: p.headless ?? true, capture: p.capture, recordVideo: p.recordVideo ?? true, healing: p.healing, viewport: p.viewport, liveFrames: cancelKey ? getRunFrameSink(cancelKey) : undefined },
                 mobile: p.mobile ? toMobileAdapterOptions(p.mobile, { recordVideo: p.recordVideo, capture: p.capture, healing: p.healing }) : undefined,
                 options: { printApiLogs: p.printApiLogs ?? true },
                 failFast: p.failFast,
+                keepVideo: p.keepVideo,
                 externalRunId: p.externalRunId,
                 resolveSecrets: (keys) => this.secretService.resolveAvailable(keys),
             });

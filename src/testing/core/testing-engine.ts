@@ -10,8 +10,8 @@ import { withTimeout } from "./timeout";
  * Path of a step inside `scenario.steps`, matching the file layout so a consumer can
  * patch the exact step: `steps[2]`, `steps[3].when`, `steps[5].then[1]`.
  */
-export function stepPathFor(block: StepBlock, blockIndex: number, stepIndex: number): string {
-  const base = `steps[${blockIndex}]`;
+export function stepPathFor(block: StepBlock, blockIndex: number, stepIndex: number, root = "steps"): string {
+  const base = `${root}[${blockIndex}]`;
   if ("given" in block) return `${base}.given`;
   if ("when" in block) return `${base}.when`;
   if ("and" in block) return `${base}.and`;
@@ -68,19 +68,27 @@ export class TestingEngine {
     this.defaults = defaults;
   }
 
+  /**
+   * `beforeRetry`, when given, is called before every attempt after the first and returns the context base for that
+   * attempt, so a retry can start from the same clean state as the first attempt (a new browser context and variable
+   * store) instead of whatever the failed attempt left behind. An error it throws ends the scenario with that error.
+   */
   async runScenario(
     scenario: ScenarioSpec,
     ctxBase: Omit<TestContext, "scenarioId" | "scenarioType" | "params">,
     setup: ScenarioSetup[] = [],
+    beforeRetry?: (attempt: number) => Promise<Omit<TestContext, "scenarioId" | "scenarioType" | "params">>,
   ): Promise<void> {
     const retries = scenario.retries ?? this.defaults?.retries ?? 0;
     const maxAttempts = Math.max(0, retries) + 1;
     const scenarioTimeoutMs =
       scenario.timeoutMs ?? this.defaults?.timeoutMs;
 
+    let attemptBase = ctxBase;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      if (attempt > 1 && beforeRetry) attemptBase = await beforeRetry(attempt);
       const ctx: TestContext = {
-        ...ctxBase,
+        ...attemptBase,
         scenarioId: scenario.id,
         scenarioType: scenario.type,
         params: scenario.params ?? {},
@@ -174,7 +182,11 @@ export class TestingEngine {
           startedAt: scenarioStart,
           endedAt: scenarioStart + durationMs,
         });
-        const heals = [...(ctx.ui?.getHeals() ?? []), ...(ctx.mobile?.getHeals() ?? [])];
+        // Heals found by a setup's, ready check's or teardown's steps belong to that setup (owner `setup:<id>`), never to
+        // the scenario, whose own steps[i] they do not address.
+        const heals = [...(ctx.ui?.getHeals() ?? []), ...(ctx.mobile?.getHeals() ?? [])].filter(
+          (heal) => !heal.scenarioId.startsWith("setup:"),
+        );
         reporter.onScenarioEnd(scenario, {
           ok: !scenarioError,
           error: scenarioError,
@@ -189,6 +201,33 @@ export class TestingEngine {
 
       if (attempt >= maxAttempts) {
         throw scenarioError;
+      }
+    }
+  }
+
+  /**
+   * Runs `steps` in `ctx` without reporting a scenario start or end, so setups, ready checks and teardowns reuse the
+   * step machinery. Each step is reported with `setup: label` under `scenarioId: ownerId`. Throws the first step's
+   * error (naming the step), and stops there.
+   *
+   * Step paths name their block: `ready[i]` for a ready check, `teardown[i]` for a teardown and `steps[i]` for
+   * anything else (a setup's own steps). `healOwnerId`, when given, is the owner heals found by these steps are
+   * attributed to (a setup's `setup:<id>`), even when `ownerId` is a consumer scenario, as it is for ready steps.
+   */
+  async runSteps(steps: StepBlock[], ctx: TestContext, label: string, ownerId: string, healOwnerId?: string): Promise<void> {
+    const partCtx: TestContext = { ...ctx, scenarioId: ownerId, ...(healOwnerId ? { healOwnerId } : {}) };
+    const root = label === "ready" ? "ready" : label === "teardown" ? "teardown" : "steps";
+    for (const [blockIndex, block] of steps.entries()) {
+      const normalized = normalizeBlock(block);
+      for (const [stepIndex, step] of normalized.steps.entries()) {
+        const stepPath = stepPathFor(block, blockIndex, stepIndex, root);
+        try {
+          await this.runStep(normalized.phase, step, partCtx, stepPath, label);
+        } catch (err: any) {
+          const failure = new Error(`${label} failed at ${stepPath}: ${err?.message ?? err}`);
+          (failure as Error & { cause?: unknown }).cause = err;
+          throw failure;
+        }
       }
     }
   }
