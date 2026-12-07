@@ -21041,8 +21041,8 @@
             50
           ],
           "enableGlobalSearch": true,
-          "create": false,
-          "edit": false,
+          "create": true,
+          "edit": true,
           "delete": false,
           "import": false,
           "export": false
@@ -21100,8 +21100,8 @@
           "className": "grid",
           "disabled": false,
           "readonly": false,
-          "showAddFormButton": false,
-          "showEditFormButton": false
+          "showAddFormButton": true,
+          "showEditFormButton": true
         },
         "onFieldChange": "emailFormTypeChangeHandler",
         "onFormLayoutLoad": "emailFormTypeLoad",
@@ -21246,8 +21246,8 @@
             50
           ],
           "enableGlobalSearch": true,
-          "create": false,
-          "edit": false,
+          "create": true,
+          "edit": true,
           "delete": false,
           "import": false,
           "export": false
@@ -21319,12 +21319,12 @@
         "type": "form",
         "attrs": {
           "name": "form-1",
-          "label": "Email",
+          "label": "SMS",
           "className": "grid",
           "disabled": false,
           "readonly": false,
-          "showAddFormButton": false,
-          "showEditFormButton": false
+          "showAddFormButton": true,
+          "showEditFormButton": true
         },
         "onFieldChange": "emailFormTypeChangeHandler",
         "children": [
