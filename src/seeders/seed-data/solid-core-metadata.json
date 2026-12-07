@@ -33019,6 +33019,96 @@
           }
         ]
       }
+    },
+    {
+      "name": "Agent Tool Registry: Active",
+      "description": "Show agent tool registry entries with Active status.",
+      "modelUserKey": "agentToolRegistry",
+      "viewUserKey": "agentToolRegistry-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "active"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Tool Registry: Inactive",
+      "description": "Show agent tool registry entries with Inactive status.",
+      "modelUserKey": "agentToolRegistry",
+      "viewUserKey": "agentToolRegistry-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "inactive"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Tool Registry: Load Failed",
+      "description": "Show agent tool registry entries with Load Failed status.",
+      "modelUserKey": "agentToolRegistry",
+      "viewUserKey": "agentToolRegistry-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "status": {
+              "$eq": "load_failed"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Tool Registry: SolidX",
+      "description": "Show SolidX agent tool registry entries.",
+      "modelUserKey": "agentToolRegistry",
+      "viewUserKey": "agentToolRegistry-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "type": {
+              "$eq": "solidx"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Tool Registry: Third Party",
+      "description": "Show third party agent tool registry entries.",
+      "modelUserKey": "agentToolRegistry",
+      "viewUserKey": "agentToolRegistry-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "type": {
+              "$eq": "thirdparty"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Agent Tool Registry: Custom",
+      "description": "Show custom agent tool registry entries.",
+      "modelUserKey": "agentToolRegistry",
+      "viewUserKey": "agentToolRegistry-list-view",
+      "filterQueryJson": {
+        "$or": [
+          {
+            "type": {
+              "$eq": "custom"
+            }
+          }
+        ]
+      }
     }
   ],
   "secrets": []
