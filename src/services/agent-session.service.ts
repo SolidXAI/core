@@ -34,7 +34,7 @@ export class AgentSessionService extends CRUDService<AgentSession>{
     const sessions = await this.entityManager.getRepository(AgentSession).createQueryBuilder('session')
       .select('session.sessionId', 'sessionId')
       .where('session.id IN (:...ids)', { ids })
-      .andWhere('session.status = :status', { status: 'awaiting_input' })
+      .andWhere('session.status IN (:...statuses)', { statuses: ['awaiting_input', 'queued'] })
       .andWhere('session.runtime = :runtime', { runtime: 'agentHub' })
       .andWhere('session.deletedAt IS NULL')
       .andWhere('session.sessionId IS NOT NULL')
