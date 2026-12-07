@@ -32796,7 +32796,7 @@
       }
     },
     {
-      "name": "Agent Sessions: Queued",
+      "name": "Status: Queued",
       "description": "Show agent sessions with Queued status.",
       "modelUserKey": "agentSession",
       "viewUserKey": "agentSession-list-view",
@@ -32811,7 +32811,7 @@
       }
     },
     {
-      "name": "Agent Sessions: Active",
+      "name": "Status: Active",
       "description": "Show agent sessions with Active status.",
       "modelUserKey": "agentSession",
       "viewUserKey": "agentSession-list-view",
@@ -32826,7 +32826,7 @@
       }
     },
     {
-      "name": "Agent Sessions: Running",
+      "name": "Status: Running",
       "description": "Show agent sessions with Running status.",
       "modelUserKey": "agentSession",
       "viewUserKey": "agentSession-list-view",
@@ -32841,7 +32841,7 @@
       }
     },
     {
-      "name": "Agent Sessions: Awaiting Input",
+      "name": "Status: Awaiting Input",
       "description": "Show agent sessions with Awaiting Input status.",
       "modelUserKey": "agentSession",
       "viewUserKey": "agentSession-list-view",
@@ -32856,7 +32856,7 @@
       }
     },
     {
-      "name": "Agent Sessions: Awaiting Approval",
+      "name": "Status: Awaiting Approval",
       "description": "Show agent sessions with Awaiting Approval status.",
       "modelUserKey": "agentSession",
       "viewUserKey": "agentSession-list-view",
@@ -32871,7 +32871,7 @@
       }
     },
     {
-      "name": "Agent Sessions: Completed",
+      "name": "Status: Completed",
       "description": "Show agent sessions with Completed status.",
       "modelUserKey": "agentSession",
       "viewUserKey": "agentSession-list-view",
@@ -32886,7 +32886,7 @@
       }
     },
     {
-      "name": "Agent Sessions: Failed",
+      "name": "Status: Failed",
       "description": "Show agent sessions with Failed status.",
       "modelUserKey": "agentSession",
       "viewUserKey": "agentSession-list-view",
@@ -32901,7 +32901,7 @@
       }
     },
     {
-      "name": "Agent Sessions: Cancelled",
+      "name": "Status: Cancelled",
       "description": "Show agent sessions with Cancelled status.",
       "modelUserKey": "agentSession",
       "viewUserKey": "agentSession-list-view",
@@ -32916,7 +32916,7 @@
       }
     },
     {
-      "name": "Agent Sessions: Expired",
+      "name": "Status: Expired",
       "description": "Show agent sessions with Expired status.",
       "modelUserKey": "agentSession",
       "viewUserKey": "agentSession-list-view",
@@ -32931,7 +32931,7 @@
       }
     },
     {
-      "name": "Agent Processes: Starting",
+      "name": "Status: Starting",
       "description": "Show agent processes with Starting status.",
       "modelUserKey": "agentProcess",
       "viewUserKey": "agentProcess-list-view",
@@ -32946,7 +32946,7 @@
       }
     },
     {
-      "name": "Agent Processes: Ready",
+      "name": "Status: Ready",
       "description": "Show agent processes with Ready status.",
       "modelUserKey": "agentProcess",
       "viewUserKey": "agentProcess-list-view",
@@ -32961,7 +32961,7 @@
       }
     },
     {
-      "name": "Agent Processes: Draining",
+      "name": "Status: Draining",
       "description": "Show agent processes with Draining status.",
       "modelUserKey": "agentProcess",
       "viewUserKey": "agentProcess-list-view",
@@ -32976,7 +32976,7 @@
       }
     },
     {
-      "name": "Agent Processes: Stopped",
+      "name": "Status: Stopped",
       "description": "Show agent processes with Stopped status.",
       "modelUserKey": "agentProcess",
       "viewUserKey": "agentProcess-list-view",
@@ -32991,7 +32991,7 @@
       }
     },
     {
-      "name": "Agent Processes: Dead",
+      "name": "Status: Dead",
       "description": "Show agent processes with Dead status.",
       "modelUserKey": "agentProcess",
       "viewUserKey": "agentProcess-list-view",
@@ -33006,7 +33006,7 @@
       }
     },
     {
-      "name": "Agent Processes: Failed",
+      "name": "Status: Failed",
       "description": "Show agent processes with Failed status.",
       "modelUserKey": "agentProcess",
       "viewUserKey": "agentProcess-list-view",
@@ -33021,7 +33021,7 @@
       }
     },
     {
-      "name": "Agent Tool Registry: Active",
+      "name": "Status: Active",
       "description": "Show agent tool registry entries with Active status.",
       "modelUserKey": "agentToolRegistry",
       "viewUserKey": "agentToolRegistry-list-view",
@@ -33036,7 +33036,7 @@
       }
     },
     {
-      "name": "Agent Tool Registry: Inactive",
+      "name": "Status: Inactive",
       "description": "Show agent tool registry entries with Inactive status.",
       "modelUserKey": "agentToolRegistry",
       "viewUserKey": "agentToolRegistry-list-view",
@@ -33051,7 +33051,7 @@
       }
     },
     {
-      "name": "Agent Tool Registry: Load Failed",
+      "name": "Status: Load Failed",
       "description": "Show agent tool registry entries with Load Failed status.",
       "modelUserKey": "agentToolRegistry",
       "viewUserKey": "agentToolRegistry-list-view",
@@ -33066,7 +33066,7 @@
       }
     },
     {
-      "name": "Agent Tool Registry: SolidX",
+      "name": "Type: SolidX",
       "description": "Show SolidX agent tool registry entries.",
       "modelUserKey": "agentToolRegistry",
       "viewUserKey": "agentToolRegistry-list-view",
@@ -33081,7 +33081,7 @@
       }
     },
     {
-      "name": "Agent Tool Registry: Third Party",
+      "name": "Type: Third Party",
       "description": "Show third party agent tool registry entries.",
       "modelUserKey": "agentToolRegistry",
       "viewUserKey": "agentToolRegistry-list-view",
@@ -33096,7 +33096,7 @@
       }
     },
     {
-      "name": "Agent Tool Registry: Custom",
+      "name": "Type: Custom",
       "description": "Show custom agent tool registry entries.",
       "modelUserKey": "agentToolRegistry",
       "viewUserKey": "agentToolRegistry-list-view",
