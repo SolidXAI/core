@@ -29720,7 +29720,7 @@
             },
             {
               "attrs": {
-                "label": "Cancel Selected",
+                "label": "Cancel Sessions",
                 "action": "AgentSessionExpireSelectedHeaderAction",
                 "actionInContextMenu": false,
                 "openInPopup": true,
@@ -30143,7 +30143,7 @@
           "headerButtons": [
             {
               "attrs": {
-                "label": "Cancel Selected",
+                "label": "Cancel Sessions",
                 "action": "AgentSessionExpireSelectedHeaderAction",
                 "actionInContextMenu": false,
                 "openInPopup": true,

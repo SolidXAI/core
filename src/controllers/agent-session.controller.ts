@@ -1,7 +1,7 @@
 import { Controller, Post, Body, Param, UploadedFiles, UseInterceptors, Put, Get, Query, Delete, Patch, ParseIntPipe, Headers, UnauthorizedException, Header, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { AnyFilesInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { AgentSessionService } from '../services/agent-session.service';
+import { AgentSessionService, SessionCancellationQuery } from '../services/agent-session.service';
 import { CreateAgentSessionDto } from '../dtos/create-agent-session.dto';
 import { UpdateAgentSessionDto } from '../dtos/update-agent-session.dto';
 import { ShowSoftDeleted } from '../enums/show-soft-deleted.enum';
@@ -57,11 +57,28 @@ export class AgentSessionController {
   }
 
   @ApiBearerAuth('jwt')
+  @Post('cancel-matching/preview')
+  previewMatchingCancellation(@Body() body: SessionCancellationQuery, @ActiveUser() activeUser: ActiveUserData) {
+    this.ensureAdmin(activeUser);
+    return this.service.previewMatchingCancellation(body, activeUser);
+  }
+
+  @ApiBearerAuth('jwt')
+  @Post('cancel-matching')
+  cancelMatching(@Body() body: SessionCancellationQuery, @Headers('authorization') authorization: string,
+                 @ActiveUser() activeUser: ActiveUserData) {
+    this.ensureAdmin(activeUser);
+    const bearer = this.bearer(authorization);
+    return this.service.cancelMatchingSessions(body, activeUser,
+      (sessionIds) => this.manager.cancelSelectedJobSessions(bearer, sessionIds));
+  }
+
+  @ApiBearerAuth('jwt')
   @Get('inbox')
   listInbox(@Headers('authorization') authorization: string, @Query('review') review: string,
             @Query('offset') offset: string, @Query('limit') limit: string,
             @Query('agent') agent: string, @Query('hostRefId') hostRefId: string,
-            @Query('sessionId') sessionId: string, @Query('status') status: string,
+            @Query('sessionId') sessionId: string, @Query('status') status: string, @Query('jobStatus') jobStatus: string,
             @Query('trigger') trigger: string, @Query('runtime') runtime: string,
             @Query('startedFrom') startedFrom: string, @Query('startedTo') startedTo: string,
             @Query('q') search: string, @Query('sort') sort: string) {
@@ -75,6 +92,7 @@ export class AgentSessionController {
       hostRefId: hostRefId?.trim() || undefined,
       sessionId: sessionId?.trim() || undefined,
       status: status?.trim() || undefined,
+      jobStatus: jobStatus?.trim() || undefined,
       trigger: trigger?.trim() || undefined,
       runtime: runtime?.trim() || undefined,
       startedFrom: startedFrom?.trim() || undefined,
@@ -82,6 +100,16 @@ export class AgentSessionController {
       search: search?.trim() || undefined,
       sort: sort?.trim() || undefined,
     });
+  }
+
+  @ApiBearerAuth('jwt')
+  @Post('inbox/cancel-selected')
+  cancelQueuedInboxJobs(@Body() body: { jobIds?: unknown }, @Headers('authorization') authorization: string) {
+    if (!Array.isArray(body?.jobIds) || body.jobIds.length === 0 || body.jobIds.length > 2000 ||
+        body.jobIds.some((id) => typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0)) {
+      throw new BadRequestException('jobIds must contain between 1 and 2000 positive integer job IDs.');
+    }
+    return this.manager.cancelSelectedQueuedJobs(this.bearer(authorization), [...new Set(body.jobIds as number[])]);
   }
 
   @ApiBearerAuth('jwt')

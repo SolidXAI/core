@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { ModuleRef  } from "@nestjs/core";
 import { Brackets, EntityManager } from 'typeorm';
@@ -15,6 +15,10 @@ import { AgentJob } from '../entities/agent-job.entity';
 import { AgentBrowserSession } from '../entities/agent-browser-session.entity';
 import { AgentContextArchive } from '../entities/agent-context-archive.entity';
 import { AgentSessionCheckpoint } from '../entities/agent-session-checkpoint.entity';
+import { ShowSoftDeleted } from '../enums/show-soft-deleted.enum';
+
+const cancellableStatuses = new Set(['queued', 'active', 'running', 'awaiting_input', 'awaiting_approval']);
+export type SessionCancellationQuery = { filters?: unknown; locale?: string; showSoftDeleted?: ShowSoftDeleted };
 
 @Injectable()
 export class AgentSessionService extends CRUDService<AgentSession>{
@@ -40,6 +44,90 @@ export class AgentSessionService extends CRUDService<AgentSession>{
       .andWhere('session.sessionId IS NOT NULL')
       .getRawMany();
     return sessions.map((session) => String(session.sessionId));
+  }
+
+  private matchingCancellationQuery(input: SessionCancellationQuery) {
+    const meaningful = (value: unknown, depth = 0): boolean => {
+      if (depth > 32) throw new BadRequestException('Filters are too deeply nested.');
+      if (value == null) return false;
+      if (typeof value === 'string') return value.trim().length > 0;
+      if (typeof value === 'number' || typeof value === 'boolean') return true;
+      if (Array.isArray(value)) return value.some((item) => meaningful(item, depth + 1));
+      if (typeof value !== 'object') return false;
+      return Object.entries(value).some(([key, item]) =>
+        key !== 'matchMode' && key !== 'operator' && meaningful(item, depth + 1));
+    };
+    if (!input || !input.filters || typeof input.filters !== 'object' ||
+        JSON.stringify(input.filters).length > 100000 || !meaningful(input.filters)) {
+      throw new BadRequestException('Apply at least one list filter before cancelling all matching sessions.');
+    }
+    if (input.showSoftDeleted !== undefined && !Object.values(ShowSoftDeleted).includes(input.showSoftDeleted)) {
+      throw new BadRequestException('Invalid archived session filter.');
+    }
+    if (input.locale !== undefined && (typeof input.locale !== 'string' || input.locale.length > 64)) {
+      throw new BadRequestException('Invalid list locale.');
+    }
+    // Accept only the list scope. Client pagination, sort and field selection must not limit this operation.
+    return { filters: input.filters, locale: input.locale, showSoftDeleted: input.showSoftDeleted };
+  }
+
+  private async *matchingCancellationPages(input: SessionCancellationQuery, activeUser: ActiveUserData) {
+    const query = this.matchingCancellationQuery(input);
+    const context = { activeUser };
+    const last = await this.find({ ...query, limit: 1, offset: 0, sort: ['id:desc'], fields: ['id'] } as any, context);
+    const upperId = Number(last?.records?.[0]?.id ?? 0);
+    let afterId = 0;
+    while (afterId < upperId) {
+      // Offset pagination would skip rows when cancellation changes a filtered status.
+      const page = await this.find({
+        ...query, filters: { $and: [query.filters, { id: { $gt: afterId } }, { id: { $lte: upperId } }] },
+        limit: 200, offset: 0, sort: ['id:asc'], fields: ['id', 'sessionId', 'status', 'runtime', 'deletedAt'],
+      } as any, context);
+      const records: AgentSession[] = page?.records ?? [];
+      if (!records.length) break;
+      const nextId = Number(records[records.length - 1].id);
+      if (!Number.isSafeInteger(nextId) || nextId <= afterId) throw new BadRequestException('Invalid session page cursor.');
+      afterId = nextId;
+      yield records;
+    }
+  }
+
+  private canCancelSession(session: AgentSession) {
+    return session.runtime === 'agentHub' && !session.deletedAt && !!session.sessionId && cancellableStatuses.has(session.status);
+  }
+
+  async previewMatchingCancellation(input: SessionCancellationQuery, activeUser: ActiveUserData) {
+    const result = { requested: 0, eligible: 0, skipped: 0, eligibleStatuses: {} as Record<string, number>, keptStatuses: {} as Record<string, number> };
+    for await (const records of this.matchingCancellationPages(input, activeUser)) {
+      for (const session of records) {
+        result.requested++;
+        const eligible = this.canCancelSession(session);
+        if (eligible) result.eligible++; else result.skipped++;
+        const counts = eligible ? result.eligibleStatuses : result.keptStatuses;
+        const status = session.status || 'unknown';
+        counts[status] = (counts[status] ?? 0) + 1;
+      }
+    }
+    return result;
+  }
+
+  async cancelMatchingSessions(input: SessionCancellationQuery, activeUser: ActiveUserData,
+    cancelBatch: (sessionIds: string[]) => Promise<{ cancelled: number }>) {
+    const result = { requested: 0, cancelled: 0, skipped: 0 };
+    for await (const records of this.matchingCancellationPages(input, activeUser)) {
+      result.requested += records.length;
+      const ids = records.filter((session) => this.canCancelSession(session)).map((session) => session.sessionId);
+      if (ids.length) {
+        try {
+          const batch = await cancelBatch(ids);
+          result.cancelled += batch.cancelled;
+        } catch {
+          throw new ServiceUnavailableException(`Cancellation stopped after ${result.cancelled} sessions were cancelled. Refresh the list before trying again.`);
+        }
+      }
+    }
+    result.skipped = result.requested - result.cancelled;
+    return result;
   }
 
   private async oldDataCandidates(entityManager: EntityManager, agentId: number, olderThanDays: number | null) {
