@@ -29,12 +29,12 @@ export class AgentSessionService extends CRUDService<AgentSession>{
    super(entityManager, repo, 'agentSession', 'agent-hub', moduleRef);
  }
 
-  async getAwaitingInputAgentHubSessionIds(ids: number[]): Promise<string[]> {
+  async getCancellableAgentHubSessionIds(ids: number[]): Promise<string[]> {
     if (!ids.length) return [];
     const sessions = await this.entityManager.getRepository(AgentSession).createQueryBuilder('session')
       .select('session.sessionId', 'sessionId')
       .where('session.id IN (:...ids)', { ids })
-      .andWhere('session.status IN (:...statuses)', { statuses: ['awaiting_input', 'queued'] })
+      .andWhere('session.status IN (:...statuses)', { statuses: ['queued', 'active', 'running', 'awaiting_input', 'awaiting_approval'] })
       .andWhere('session.runtime = :runtime', { runtime: 'agentHub' })
       .andWhere('session.deletedAt IS NULL')
       .andWhere('session.sessionId IS NOT NULL')

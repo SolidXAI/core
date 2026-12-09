@@ -49,7 +49,7 @@ export class AgentSessionController {
       throw new BadRequestException('ids must contain between 1 and 2000 positive integer session IDs.');
     }
     const ids = [...new Set(body.ids as number[])];
-    const sessionIds = await this.service.getAwaitingInputAgentHubSessionIds(ids);
+    const sessionIds = await this.service.getCancellableAgentHubSessionIds(ids);
     const runtimeResult = sessionIds.length
       ? await this.manager.cancelSelectedJobSessions(this.bearer(authorization), sessionIds)
       : { cancelled: 0 };
