@@ -441,9 +441,6 @@ export class MediaMigrationService {
       if (![MediaStorageProviderType.Filesystem, MediaStorageProviderType.AwsS3].includes(provider.type as MediaStorageProviderType)) {
         throw new BadRequestException(`Provider "${provider.name}" is of type "${provider.type}", which cannot be migrated. Use filesystem or aws-s3.`);
       }
-      if (provider.type === MediaStorageProviderType.AwsS3 && (!process.env.S3_AWS_ACCESS_KEY || !process.env.S3_AWS_SECRET_KEY)) {
-        throw new BadRequestException('S3_AWS_ACCESS_KEY and S3_AWS_SECRET_KEY must be set to migrate to or from S3.');
-      }
       try {
         resolveLocation(provider, 'check', this.defaultRegion());
       } catch (error) {

@@ -679,16 +679,8 @@ describeIfDb('media migration end to end', () => {
   });
 
   it('refuses an S3 provider that has no bucket, before any work starts', async () => {
-    const previous = { key: process.env.S3_AWS_ACCESS_KEY, secret: process.env.S3_AWS_SECRET_KEY };
-    process.env.S3_AWS_ACCESS_KEY = 'test';
-    process.env.S3_AWS_SECRET_KEY = 'test';
-    try {
-      const noBucket = await ds.getRepository(MediaStorageProviderMetadata).save({ name: 's3-no-bucket', type: 'aws-s3', region: 'ap-south-1' } as any) as any;
-      await expect(service.preview({ sourceProviderId: publicProvider.id, targetProviderId: noBucket.id })).rejects.toThrow(/has no bucketName set/);
-    } finally {
-      if (previous.key === undefined) delete process.env.S3_AWS_ACCESS_KEY; else process.env.S3_AWS_ACCESS_KEY = previous.key;
-      if (previous.secret === undefined) delete process.env.S3_AWS_SECRET_KEY; else process.env.S3_AWS_SECRET_KEY = previous.secret;
-    }
+    const noBucket = await ds.getRepository(MediaStorageProviderMetadata).save({ name: 's3-no-bucket', type: 'aws-s3', region: 'ap-south-1' } as any) as any;
+    await expect(service.preview({ sourceProviderId: publicProvider.id, targetProviderId: noBucket.id })).rejects.toThrow(/has no bucketName set/);
   });
 
   it('counts a file that spans several batches once, and moves all of its rows', async () => {

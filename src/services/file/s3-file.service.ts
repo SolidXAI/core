@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import {
   S3Client,
+  S3ClientConfig,
   GetObjectCommand,
   PutObjectCommand,
   DeleteObjectCommand,
@@ -12,7 +13,6 @@ import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Readable } from 'stream';
 import { IFileService, WriteOptions, CopyOptions, UrlOptions, ReadOptions, DeleteOptions, ExistsOptions } from './file-service.interface';
-import { ERROR_MESSAGES } from 'src/constants/error-messages';
 import { chooseMultipartPartSize } from './multipart-part-size';
 
 /**
@@ -22,8 +22,25 @@ import { chooseMultipartPartSize } from './multipart-part-size';
  * Configuration via environment variables:
  * - S3_AWS_ACCESS_KEY: AWS access key ID
  * - S3_AWS_SECRET_KEY: AWS secret access key
+ * - S3_AWS_SESSION_TOKEN: Optional session token for temporary S3 credentials
+ * - AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY: Standard IAM credentials (SDK fallback)
+ * - AWS_SESSION_TOKEN: Session token when standard IAM credentials are temporary
+ * - AWS_PROFILE: Named AWS profile for SDK credential discovery (defaults to "default")
  * - S3_AWS_REGION_NAME: AWS region
  * - S3_DEFAULT_BUCKET: Default bucket used when path has no "bucket:" prefix
+ *
+ * A complete S3 key pair takes precedence. Otherwise the AWS SDK default credential
+ * chain discovers credentials from standard AWS environment variables, shared profiles,
+ * web identity, ECS task roles, or EC2 instance roles. Role credentials refresh automatically.
+ * Credentials are resolved on first use; client initialization does not validate access.
+ *
+ * Named profile example in the application's .env (load before service initialization):
+ *   AWS_PROFILE=development
+ *   S3_AWS_REGION_NAME=eu-west-1
+ * Use [development] in ~/.aws/credentials and [profile development] in ~/.aws/config.
+ * Leave S3_AWS_ACCESS_KEY and S3_AWS_SECRET_KEY unset to use profile discovery;
+ * a complete S3 key pair overrides AWS_PROFILE. The service still requires a region
+ * via S3_AWS_REGION_NAME or per-request options, even when the profile has a region.
  *
  * Path format: "bucket:key" or just "key" (falls back to S3_DEFAULT_BUCKET)
  */
@@ -33,22 +50,27 @@ export class S3FileService implements IFileService, OnModuleInit {
   private readonly s3ClientCache = new Map<string, S3Client>();
   private defaultRegion: string | null = null;
   private defaultBucket: string | null = null;
-  private accessKey: string | null = null;
-  private secretKey: string | null = null;
+  private credentials: S3ClientConfig['credentials'];
 
   onModuleInit() {
     this.initializeS3Credentials();
   }
 
   private initializeS3Credentials(): void {
-    this.accessKey = process.env.S3_AWS_ACCESS_KEY || null;
-    this.secretKey = process.env.S3_AWS_SECRET_KEY || null;
+    const accessKeyId = process.env.S3_AWS_ACCESS_KEY;
+    const secretAccessKey = process.env.S3_AWS_SECRET_KEY;
+    this.credentials = accessKeyId && secretAccessKey
+      ? {
+          accessKeyId,
+          secretAccessKey,
+          ...(process.env.S3_AWS_SESSION_TOKEN ? { sessionToken: process.env.S3_AWS_SESSION_TOKEN } : {}),
+        }
+      : undefined;
     this.defaultRegion = process.env.S3_AWS_REGION_NAME || null;
     this.defaultBucket = process.env.S3_DEFAULT_BUCKET || null;
 
-    if (!this.accessKey || !this.secretKey) {
-      this.logger.warn('S3 credentials not fully configured. S3FileService will not be available.');
-      return;
+    if ((accessKeyId || secretAccessKey) && !this.credentials) {
+      this.logger.warn('Incomplete S3 key pair ignored. Using the AWS SDK default credential provider chain.');
     }
 
     // Pre-initialize client for default region if available
@@ -61,18 +83,12 @@ export class S3FileService implements IFileService, OnModuleInit {
   }
 
   private getOrCreateClient(region: string): S3Client {
-    if (!this.accessKey || !this.secretKey) {
-      throw new Error(ERROR_MESSAGES.S3_CLIENT_NOT_INITIALIZED);
-    }
-
     let client = this.s3ClientCache.get(region);
     if (!client) {
       client = new S3Client({
         region,
-        credentials: {
-          accessKeyId: this.accessKey,
-          secretAccessKey: this.secretKey,
-        },
+        // Omitting credentials enables the SDK's refreshable default provider chain.
+        ...(this.credentials ? { credentials: this.credentials } : {}),
       });
       this.s3ClientCache.set(region, client);
       this.logger.debug(`Created S3 client for region: ${region}`);
