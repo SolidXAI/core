@@ -1,9 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { CommonEntity } from "src/entities/common.entity";
 import { FieldMetadata } from "src/entities/field-metadata.entity";
-import { LegacyCommonEntityWithExistingId } from "src/entities/legacy-common.entity-with-existing-id.entity";
-import { LegacyCommonEntityWithGeneratedId } from "src/entities/legacy-common-with-generated-id.entity";
 import { Media } from "src/entities/media.entity";
 import { MediaStorageProvider } from "src/interfaces";
 import { DiskFileService, S3FileService } from "src/services/file";
@@ -160,14 +157,12 @@ export class FileS3StorageProvider<T> implements MediaStorageProvider<T> {
     }
 
     private getSupportedEntityId(entity: T): number {
-        const isSupportedEntity = entity instanceof CommonEntity
-            || entity instanceof LegacyCommonEntityWithExistingId
-            || entity instanceof LegacyCommonEntityWithGeneratedId;
-
-        if (!isSupportedEntity) {
-            throw new Error("Entity must be an instance of CommonEntity, LegacyCommonEntityWithExistingId or LegacyCommonEntityWithGeneratedId");
+        // MediaService.upload passes a plain { id }, and id is 0 until the media is linked to a record.
+        const id = (entity as any)?.id;
+        if (id === undefined || id === null) {
+            throw new Error("Entity must have an id");
         }
 
-        return (entity as any).id;
+        return id;
     }
 }
