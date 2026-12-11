@@ -6,6 +6,7 @@ import {
     UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
+import { LessThan } from 'typeorm';
 import { ERROR_MESSAGES } from 'src/constants/error-messages';
 import { CreateApiKeyDto } from 'src/dtos/create-api-key.dto';
 import { UpdateApiKeyDto } from 'src/dtos/update-api-key.dto';
@@ -18,6 +19,15 @@ import { AuthenticationService } from './authentication.service';
 import { UserRepository } from 'src/repository/user.repository';
 
 const portalAccessTokenTtl = 300;
+
+/** Name given to keys minted for AgentHub chat sign-in, so they can be found and cleaned up. */
+export const AGENT_CHAT_KEY_NAME = 'AgentHub chat (automatic)';
+
+/** Lifetime of a chat key. The AgentHub worker keeps using the key for the whole chat. */
+export function agentChatKeyTtlHours(): number {
+    const hours = Number(process.env.AGENT_HUB_CHAT_KEY_TTL_HOURS);
+    return Number.isFinite(hours) && hours > 0 ? Math.min(hours, 72) : 12;
+}
 
 @Injectable()
 export class ApiKeyService {
@@ -61,6 +71,48 @@ export class ApiKeyService {
         return { apiKey: rawKey, record };
     }
 
+    /**
+     * Mints a short-lived personal key for AgentHub chat sign-in, so a signed-in
+     * user never has to paste a key. The key acts as the user, like any personal
+     * key, but expires after a few hours (AGENT_HUB_CHAT_KEY_TTL_HOURS, default 12).
+     *
+     * It does not require isAllowedToGenerateApiKeys: that flag gates permanent
+     * keys, and this key can do nothing the caller's own signed-in session
+     * cannot already do, for less time. The controller only allows it from a
+     * signed-in session, never from another key, so a key cannot renew itself.
+     *
+     * Each call also deletes this user's expired chat keys.
+     */
+    async generateAgentChatKey(userId: number): Promise<{ apiKey: string; expiresAt: Date }> {
+        const user = await this.apiKeyRepository.manager.findOne(User, {
+            where: { id: userId },
+            select: ['id', 'active'],
+        });
+        if (!user || user.active === false) {
+            throw new ForbiddenException('This user cannot sign in to AgentHub chat');
+        }
+
+        const expired = await this.apiKeyRepository.find({
+            select: ['id'],
+            where: { user: { id: userId }, name: AGENT_CHAT_KEY_NAME, expiresAt: LessThan(new Date()) },
+        });
+        if (expired.length > 0) {
+            await this.apiKeyRepository.delete(expired.map((key) => key.id));
+        }
+
+        const rawKey = 'sldx_' + randomBytes(32).toString('hex');
+        const expiresAt = new Date(Date.now() + agentChatKeyTtlHours() * 3600 * 1000);
+        await this.apiKeyRepository.save(this.apiKeyRepository.create({
+            name: AGENT_CHAT_KEY_NAME,
+            hashedKey: this.hash(rawKey),
+            maskedKey: 'sldx_****' + rawKey.slice(-4),
+            isActive: true,
+            expiresAt,
+            user,
+        }));
+        return { apiKey: rawKey, expiresAt };
+    }
+
     async validate(rawKey: string): Promise<ActiveUserData> {
         const hashedKey = this.hash(rawKey);
 
@@ -92,6 +144,7 @@ export class ApiKeyService {
             email: keyRecord.user.email,
             roles,
             permissions: permissions.map((p) => p.name),
+            apiKeyId: keyRecord.id,
         };
     }
 

@@ -8652,6 +8652,32 @@
             "enableAuditTracking": true
           },
           {
+            "name": "config",
+            "displayName": "Published Configuration",
+            "type": "json",
+            "ormType": "simple-json",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "configChecksum",
+            "displayName": "Configuration Checksum",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
             "name": "agentRegistry",
             "displayName": "Agent",
             "type": "relation",
@@ -8821,7 +8847,7 @@
           },
           {
             "name": "reasoningModelKey",
-            "displayName": "Reasoning Model Key",
+            "displayName": "Main Model",
             "description": null,
             "type": "shortText",
             "ormType": "varchar",
@@ -8845,7 +8871,7 @@
           },
           {
             "name": "fastModelKey",
-            "displayName": "Fast Model Key",
+            "displayName": "Fast Model",
             "description": null,
             "type": "shortText",
             "ormType": "varchar",
@@ -8855,7 +8881,7 @@
             "max": null,
             "regexPattern": null,
             "regexPatternNotMatchingErrorMsg": null,
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": false,
@@ -8956,7 +8982,7 @@
           },
           {
             "name": "configVersion",
-            "displayName": "Config Version",
+            "displayName": "Version",
             "description": null,
             "type": "int",
             "ormType": "integer",
@@ -8974,6 +9000,19 @@
             "columnName": null,
             "enableAuditTracking": true,
             "isPrimaryKey": false
+          },
+          {
+            "name": "publishedVersionId",
+            "displayName": "Published Version",
+            "type": "int",
+            "ormType": "integer",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
           },
           {
             "name": "isBuiltin",
@@ -10660,6 +10699,32 @@
             "columnName": null,
             "enableAuditTracking": true,
             "isPrimaryKey": false
+          },
+          {
+            "name": "previewUserId",
+            "displayName": "Preview User Id",
+            "type": "int",
+            "ormType": "integer",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "previewChecksum",
+            "displayName": "Preview Checksum",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
           },
           {
             "name": "openSessions",
@@ -13257,6 +13322,8 @@
         "AuthenticationController.changePassword",
         "AuthenticationController.logout",
         "AuthenticationController.me",
+        "AuthenticationController.apiKeyMe",
+        "AuthenticationController.generateAgentChatKey",
         "ModelMetadataController.navigation",
         "FieldMetadataController.getSelectionDynamicValues",
         "FieldMetadataController.getSelectionDynamicValue",
@@ -14855,6 +14922,19 @@
       "modelUserKey": "agentSession"
     },
     {
+      "displayName": "AI providers",
+      "name": "agentHub-providers-action",
+      "type": "custom",
+      "domain": "",
+      "context": "{}",
+      "customComponent": "/admin/core/solid-core/agent-hub/providers",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "agentRegistry-list-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentRegistry"
+    },
+    {
       "displayName": "Agent Edit",
       "name": "agentRegistry-custom-edit-action",
       "type": "custom",
@@ -15265,12 +15345,48 @@
       "iconName": "smart_toy"
     },
     {
-      "displayName": "MCP Audit Log",
+      "displayName": "Inbox",
+      "name": "agentHub-inbox-group",
+      "sequenceNumber": 2,
+      "actionUserKey": "",
+      "moduleUserKey": "solid-core",
+      "parentMenuItemUserKey": "agent-menu-item",
+      "iconName": "inbox"
+    },
+    {
+      "displayName": "Runs",
+      "name": "agentHub-runs-group",
+      "sequenceNumber": 3,
+      "actionUserKey": "",
+      "moduleUserKey": "solid-core",
+      "parentMenuItemUserKey": "agent-menu-item",
+      "iconName": "play_circle"
+    },
+    {
+      "displayName": "Library",
+      "name": "agentHub-library-group",
+      "sequenceNumber": 4,
+      "actionUserKey": "",
+      "moduleUserKey": "solid-core",
+      "parentMenuItemUserKey": "agent-menu-item",
+      "iconName": "library_books"
+    },
+    {
+      "displayName": "Settings",
+      "name": "agentHub-settings-group",
+      "sequenceNumber": 5,
+      "actionUserKey": "",
+      "moduleUserKey": "solid-core",
+      "parentMenuItemUserKey": "agent-menu-item",
+      "iconName": "settings"
+    },
+    {
+      "displayName": "MCP audit log",
       "name": "mcpAuditLog-menu-item",
       "sequenceNumber": 3,
       "actionUserKey": "mcpAuditLog-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "parentMenuItemUserKey": "agentHub-settings-group",
       "iconName": "fact_check"
     },
     {
@@ -15332,13 +15448,13 @@
       "sequenceNumber": 1,
       "actionUserKey": "agent-dashboard-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "parentMenuItemUserKey": "agentHub-runs-group",
       "iconName": "dashboard"
     },
     {
       "displayName": "Agents",
       "name": "agentRegistry-menu-item",
-      "sequenceNumber": 2,
+      "sequenceNumber": 1,
       "actionUserKey": "agentRegistry-list-action",
       "moduleUserKey": "solid-core",
       "parentMenuItemUserKey": "agent-menu-item",
@@ -15347,83 +15463,92 @@
     {
       "displayName": "Tools",
       "name": "agentToolRegistry-menu-item",
-      "sequenceNumber": 3,
+      "sequenceNumber": 1,
       "actionUserKey": "agentToolRegistry-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "parentMenuItemUserKey": "agentHub-library-group",
       "iconName": "build"
     },
     {
       "displayName": "Skills",
       "name": "agentSkillRegistry-menu-item",
-      "sequenceNumber": 4,
+      "sequenceNumber": 2,
       "actionUserKey": "agentSkillRegistry-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "parentMenuItemUserKey": "agentHub-library-group",
       "iconName": "psychology"
     },
     {
       "displayName": "Processes",
       "name": "agentProcess-menu-item",
-      "sequenceNumber": 6,
+      "sequenceNumber": 3,
       "actionUserKey": "agentProcess-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "parentMenuItemUserKey": "agentHub-runs-group",
       "iconName": "dns"
     },
     {
       "displayName": "Sessions",
       "name": "agentSession-menu-item",
-      "sequenceNumber": 5,
+      "sequenceNumber": 2,
       "actionUserKey": "agentSession-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "parentMenuItemUserKey": "agentHub-runs-group",
       "iconName": "chat"
     },
     {
-      "displayName": "Jobs inbox",
+      "displayName": "Jobs",
       "name": "agentSession-inbox-menu-item",
-      "sequenceNumber": 7,
+      "sequenceNumber": 1,
       "actionUserKey": "agentSession-inbox-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "parentMenuItemUserKey": "agentHub-inbox-group",
       "iconName": "inbox"
     },
     {
-      "displayName": "Config Versions",
+      "displayName": "Config versions",
       "name": "agentConfigVersion-menu-item",
-      "sequenceNumber": 9,
+      "sequenceNumber": 4,
       "actionUserKey": "agentConfigVersion-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "parentMenuItemUserKey": "agentHub-settings-group",
       "iconName": "history"
     },
     {
       "displayName": "Tags",
       "name": "agentHubTag-menu-item",
-      "sequenceNumber": 8,
+      "sequenceNumber": 3,
       "actionUserKey": "agentHubTag-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "parentMenuItemUserKey": "agentHub-library-group",
       "iconName": "sell"
     },
     {
-      "displayName": "Human Requests",
+      "displayName": "Human requests",
       "name": "agentHumanRequest-menu-item",
-      "sequenceNumber": 7,
+      "sequenceNumber": 2,
       "actionUserKey": "agentHumanRequest-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "parentMenuItemUserKey": "agentHub-inbox-group",
       "iconName": "forum"
     },
     {
-      "displayName": "User Memories",
+      "displayName": "User memories",
       "name": "agentUserMemory-menu-item",
-      "sequenceNumber": 10,
+      "sequenceNumber": 2,
       "actionUserKey": "agentUserMemory-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "parentMenuItemUserKey": "agentHub-settings-group",
       "iconName": "psychology"
+    },
+    {
+      "displayName": "AI providers",
+      "name": "agentHub-providers-menu-item",
+      "sequenceNumber": 1,
+      "actionUserKey": "agentHub-providers-action",
+      "moduleUserKey": "solid-core",
+      "parentMenuItemUserKey": "agentHub-settings-group",
+      "iconName": "key"
     }
   ],
   "views": [
@@ -27380,8 +27505,7 @@
           "edit": true,
           "delete": true,
           "createAction": "agentRegistry-custom-create-action",
-          "editAction": "agentRegistry-custom-edit-action",
-          "viewAction": "agentToolRegistry-custom-view-action"
+          "editAction": "agentRegistry-custom-edit-action"
         },
         "children": [
           {
@@ -27835,9 +27959,9 @@
             50
           ],
           "enableGlobalSearch": true,
-          "create": true,
-          "edit": true,
-          "delete": true,
+          "create": false,
+          "edit": false,
+          "delete": false,
           "allowedViews": [
             "list"
           ]
@@ -31590,9 +31714,9 @@
             50
           ],
           "enableGlobalSearch": true,
-          "create": true,
-          "edit": true,
-          "delete": true
+          "create": false,
+          "edit": false,
+          "delete": false
         },
         "children": [
           {
@@ -31853,9 +31977,9 @@
             50
           ],
           "enableGlobalSearch": true,
-          "create": true,
-          "edit": true,
-          "delete": true
+          "create": false,
+          "edit": false,
+          "delete": false
         },
         "children": [
           {
@@ -31962,8 +32086,8 @@
             50
           ],
           "enableGlobalSearch": true,
-          "create": true,
-          "edit": true,
+          "create": false,
+          "edit": false,
           "delete": true
         },
         "children": [
@@ -32107,8 +32231,8 @@
             50
           ],
           "enableGlobalSearch": true,
-          "create": true,
-          "edit": true,
+          "create": false,
+          "edit": false,
           "delete": true
         },
         "children": [

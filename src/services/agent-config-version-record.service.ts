@@ -10,6 +10,7 @@ import { AgentToolRepository } from '../repository/agent-tool.repository';
 import { AgentToolRegistryRepository } from '../repository/agent-tool-registry.repository';
 import { toolLinksAt, toolFieldAt, TOOL_COMPARISON_FIELDS, ToolLinkAudit } from '../helpers/agent-tool-comparison';
 import { AGENT_GENERAL_CONFIG_FIELDS, compareAgentGeneralConfig } from '../helpers/agent-general-config-comparison';
+import { compareAgentSnapshots, diffAgentSnapshots } from '../helpers/agent-snapshot-comparison';
 import { AgentSkillRepository } from '../repository/agent-skill.repository';
 import { AgentSkillRegistryRepository } from '../repository/agent-skill-registry.repository';
 import { ChatterMessageRepository } from '../repository/chatter-message.repository';
@@ -41,7 +42,7 @@ export class AgentConfigVersionRecordService extends CRUDService<AgentConfigVers
         const [versions, agent] = await Promise.all([
             this.repo.find({
                 where: { id: In([leftVersionId, rightVersionId]), agentRegistry: { id: agentId } },
-                select: { id: true, versionNumber: true, name: true, description: true, createdAt: true },
+                select: { id: true, versionNumber: true, name: true, description: true, createdAt: true, config: true },
                 order: { createdAt: 'ASC', id: 'ASC' },
             }),
             this.moduleRef.get(AgentRegistryRepository, { strict: false }).findOne({
@@ -53,6 +54,16 @@ export class AgentConfigVersionRecordService extends CRUDService<AgentConfigVers
             throw new NotFoundException('Both config versions must belong to the specified agent and be accessible.');
         }
         const [older, newer] = versions;
+        const headers = versions.map((version) => ({ id: version.id, versionNumber: version.versionNumber,
+            name: version.name ?? null, description: version.description ?? null, createdAt: version.createdAt.toISOString() }));
+
+        // Versions published with a stored configuration compare directly, at any age.
+        if (older.config && newer.config) {
+            return { schemaVersion: 1, agent: { id: agent.id, name: agent.name, title: agent.title },
+                versions: { left: headers[0], right: headers[1] },
+                source: 'snapshot',
+                sections: compareAgentSnapshots(older.config, newer.config) };
+        }
 
         // 3. Fetch prompt changes in the range and configuration history, oldest first.
         // History outside the range resolves values for historical versions.
@@ -212,7 +223,7 @@ export class AgentConfigVersionRecordService extends CRUDService<AgentConfigVers
         // 10. Resolve the reasoning and fast model values at both version dates.
         const groups = [];
         for (const [id, title, field] of [
-            ['reasoning', 'Reasoning model configuration', 'reasoningModelKey'],
+            ['reasoning', 'Main model configuration', 'reasoningModelKey'],
             ['fast', 'Fast model configuration', 'fastModelKey'],
         ]) {
             const history = agentRegistryChanges[field];
@@ -234,10 +245,10 @@ export class AgentConfigVersionRecordService extends CRUDService<AgentConfigVers
         const toolRows = await this.getToolComparison(agentId, older.createdAt, newer.createdAt);
 
         // 11. Return the UI contract without loading persona or skill content.
-        const headers = versions.map((version) => ({ id: version.id, versionNumber: version.versionNumber,
-            name: version.name ?? null, description: version.description ?? null, createdAt: version.createdAt.toISOString() }));
+        // Versions from before stored configurations are rebuilt from the audit log, which keeps 180 days.
         return { schemaVersion: 1, agent: { id: agent.id, name: agent.name, title: agent.title },
             versions: { left: headers[0], right: headers[1] },
+            source: 'auditLog',
             sections: {
                 systemPrompt: { title: 'System prompt', status: promptChanged ? 'changed' : 'matched', diffKey: promptChanged ? 'systemPrompt' : null,
                     left: { label: 'System prompt', summary: promptChanged ? 'Previous instructions' : 'No recorded changes' },
@@ -323,6 +334,11 @@ export class AgentConfigVersionRecordService extends CRUDService<AgentConfigVers
         // 1. Reuse the same access checks, version ownership and date ordering.
         const comparison = await this.getComparison(agentId, leftVersionId, rightVersionId);
         const { left, right } = comparison.versions;
+        if (comparison.source === 'snapshot') {
+            const configs = await this.repo.find({ where: { id: In([left.id, right.id]) }, select: { id: true, config: true } });
+            const configOf = (id: number) => configs.find((version) => version.id === id)?.config ?? {};
+            return diffAgentSnapshots(configOf(left.id), configOf(right.id), diffKey);
+        }
 
         if (toolId !== null) {
             const row = comparison.sections.tools.rows.find((item) => item.id === String(toolId));

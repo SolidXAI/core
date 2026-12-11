@@ -4,6 +4,7 @@ import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { AgentProcessService } from '../services/agent-process.service';
 import { CreateAgentProcessDto } from '../dtos/create-agent-process.dto';
 import { UpdateAgentProcessDto } from '../dtos/update-agent-process.dto';
+import { TestAiProviderDto } from '../dtos/test-ai-provider.dto';
 import { ShowSoftDeleted } from '../enums/show-soft-deleted.enum';
 
 @ApiTags('Agent Hub')
@@ -23,6 +24,13 @@ export class AgentProcessController {
   @Get('/manager/processes')
   listRuntimeProcesses(@Headers('authorization') authorization?: string) {
     return this.service.listRuntimeProcesses(this.requireAuthorization(authorization));
+  }
+
+  /** Test connection on the AI Providers page: AgentHub makes one small call with the saved provider settings. */
+  @ApiBearerAuth("jwt")
+  @Post('/manager/providers/test')
+  testProvider(@Body() dto: TestAiProviderDto, @Headers('authorization') authorization?: string) {
+    return this.service.testProvider(dto.providerId, dto.model, this.requireAuthorization(authorization));
   }
 
   @ApiBearerAuth("jwt")

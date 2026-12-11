@@ -134,6 +134,17 @@ export class ChatterMessageService extends CRUDService<ChatterMessage> {
         return resolvedUserId ? ({ id: resolvedUserId } as any) : null;
     }
 
+    /**
+     * Dates an audit message at the time of the change instead of when the queue consumer writes it.
+     * The queue can deliver seconds later, and readers such as the agent config-version comparison
+     * place each change before or after a version by this timestamp. updatedAt keeps the write time.
+     */
+    private stampAuditOccurredAt(chatterMessage: ChatterMessage, occurredAt?: string | Date | null) {
+        if (!occurredAt) return;
+        const at = occurredAt instanceof Date ? occurredAt : new Date(occurredAt);
+        if (!Number.isNaN(at.getTime())) chatterMessage.createdAt = at;
+    }
+
     private stampMessageAuditFields(chatterMessage: ChatterMessage, userId?: number | null) {
         const resolvedUserId = this.resolveMessageUserId(userId);
         chatterMessage.user = resolvedUserId ? ({ id: resolvedUserId } as any) : null;
@@ -913,7 +924,7 @@ export class ChatterMessageService extends CRUDService<ChatterMessage> {
         return savedMessage;
     }
 
-    async postAuditMessageOnInsert(entity: any, modelName: string, messageQueue: boolean = false, userId?: number | null) {
+    async postAuditMessageOnInsert(entity: any, modelName: string, messageQueue: boolean = false, userId?: number | null, occurredAt?: string | Date | null) {
         if (!entity) {
             return;
         }
@@ -948,6 +959,7 @@ export class ChatterMessageService extends CRUDService<ChatterMessage> {
         chatterMessage.modelUserKey = this.toUserKeyString(entity[model?.userKeyField?.name]);
         chatterMessage.messageBody = `New ${model?.displayName} created`;
         this.stampMessageAuditFields(chatterMessage, userId);
+        this.stampAuditOccurredAt(chatterMessage, occurredAt);
 
         const savedMessage = await this.repo.save(chatterMessage);
 
@@ -968,7 +980,7 @@ export class ChatterMessageService extends CRUDService<ChatterMessage> {
         }
     }
 
-    async postAuditMessageOnUpdate(entity: any, modelName: string, databaseEntity: any, updatedColumns: any[] = [], messageQueue: boolean = false, userId?: number | null) {
+    async postAuditMessageOnUpdate(entity: any, modelName: string, databaseEntity: any, updatedColumns: any[] = [], messageQueue: boolean = false, userId?: number | null, occurredAt?: string | Date | null) {
         if (!databaseEntity || !entity) {
             return;
         }
@@ -1060,6 +1072,7 @@ export class ChatterMessageService extends CRUDService<ChatterMessage> {
         chatterMessage.modelUserKey = this.toUserKeyString(entity[model?.userKeyField?.name]);
         chatterMessage.messageBody = `${model?.displayName} updated`;
         this.stampMessageAuditFields(chatterMessage, userId);
+        this.stampAuditOccurredAt(chatterMessage, occurredAt);
 
         const savedMessage = await this.repo.save(chatterMessage);
 
@@ -1077,7 +1090,7 @@ export class ChatterMessageService extends CRUDService<ChatterMessage> {
         }
     }
 
-    async postAuditMessageOnDelete(modelName: string, databaseEntity: any, messageQueue: boolean = false, userId?: number | null) {
+    async postAuditMessageOnDelete(modelName: string, databaseEntity: any, messageQueue: boolean = false, userId?: number | null, occurredAt?: string | Date | null) {
         // Bulk deletes may enqueue an audit event without the deleted row snapshot.
         // There is no field history to record in that case, so skip the audit message.
         if (!databaseEntity) {
@@ -1125,6 +1138,7 @@ export class ChatterMessageService extends CRUDService<ChatterMessage> {
         chatterMessage.messageBody = `${model?.displayName} deleted`;
 
         this.stampMessageAuditFields(chatterMessage, userId);
+        this.stampAuditOccurredAt(chatterMessage, occurredAt);
 
         const savedMessage = await this.repo.save(chatterMessage);
 

@@ -35,7 +35,7 @@ export class ChatterQueueSubscriberDatabase extends DatabaseSubscriber<AuditQueu
 
         switch (p.eventType) {
             case 'insert':
-                await this.chatterMessageService.postAuditMessageOnInsert(p.after, p.modelName, false, p.userId);
+                await this.chatterMessageService.postAuditMessageOnInsert(p.after, p.modelName, false, p.userId, p.occurredAt);
                 break;
             case 'update':
                 await this.chatterMessageService.postAuditMessageOnUpdate(
@@ -45,10 +45,11 @@ export class ChatterQueueSubscriberDatabase extends DatabaseSubscriber<AuditQueu
                     (p.updatedColumnNames ?? []).map(n => ({ propertyName: n })),
                     false,
                     p.userId,
+                    p.occurredAt,
                 );
                 break;
             case 'delete':
-                await this.chatterMessageService.postAuditMessageOnDelete(p.modelName, p.before, false, p.userId);
+                await this.chatterMessageService.postAuditMessageOnDelete(p.modelName, p.before, false, p.userId, p.occurredAt);
                 break;
         }
     }

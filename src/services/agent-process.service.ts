@@ -24,6 +24,10 @@ export class AgentProcessService extends CRUDService<AgentProcess>{
     return this.processManager.listProcesses(authorization);
   }
 
+  async testProvider(providerId: string, model: string, authorization: string) {
+    return this.processManager.testProvider(authorization, providerId, model);
+  }
+
   async stopRuntimeProcess(processId: string, authorization: string) {
     return this.processManager.stopProcess(processId, authorization);
   }

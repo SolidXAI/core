@@ -8,6 +8,11 @@ import { CreateAgentRegistryDto } from '../dtos/create-agent-registry.dto';
 import { UpdateAgentRegistryDto } from '../dtos/update-agent-registry.dto';
 import { ActivateAgentRegistryDto } from '../dtos/activate-agent-registry.dto';
 import { UpdateAgentDeploymentDto } from '../dtos/update-agent-deployment.dto';
+import { RestoreAgentConfigVersionDto } from '../dtos/restore-agent-config-version.dto';
+import { UpdateAgentLinksDto } from '../dtos/update-agent-links.dto';
+import { SaveAgentDraftDto } from '../dtos/save-agent-draft.dto';
+import { SetAgentEnabledDto } from '../dtos/set-agent-enabled.dto';
+import { CreateAgentFromTemplateDto } from '../dtos/create-agent-from-template.dto';
 import { ShowSoftDeleted } from '../enums/show-soft-deleted.enum';
 
 @ApiTags('Agent Hub')
@@ -50,10 +55,72 @@ export class AgentRegistryController {
     return this.service.updateDeployment(id, dto);
   }
 
+  // Publishes the draft as a new version. Kept as "activate" for existing clients.
   @ApiBearerAuth("jwt")
   @Post(':id/activate')
   activate(@Param('id') id: number, @Body() dto: ActivateAgentRegistryDto) {
     return this.service.activate(id, dto);
+  }
+
+  @ApiBearerAuth("jwt")
+  @Post(':id/publish')
+  publish(@Param('id', ParseIntPipe) id: number, @Body() dto: ActivateAgentRegistryDto) {
+    return this.service.activate(id, dto);
+  }
+
+  @ApiBearerAuth("jwt")
+  @Post('/draft')
+  createDraft(@Body() dto: SaveAgentDraftDto, @SolidRequestContextDecorator() solidRequestContext: SolidRequestContextDto) {
+    return this.service.saveDraft(null, dto, solidRequestContext);
+  }
+
+  @ApiBearerAuth("jwt")
+  @Put(':id/draft')
+  saveDraft(@Param('id', ParseIntPipe) id: number, @Body() dto: SaveAgentDraftDto, @SolidRequestContextDecorator() solidRequestContext: SolidRequestContextDto) {
+    return this.service.saveDraft(id, dto, solidRequestContext);
+  }
+
+  @ApiBearerAuth("jwt")
+  @Put(':id/links')
+  replaceLinks(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateAgentLinksDto) {
+    return this.service.replaceLinks(id, dto);
+  }
+
+  @ApiBearerAuth("jwt")
+  @Put(':id/enabled')
+  setEnabled(@Param('id', ParseIntPipe) id: number, @Body() dto: SetAgentEnabledDto) {
+    return this.service.setEnabled(id, dto.enabled);
+  }
+
+  @ApiBearerAuth("jwt")
+  @Get('/templates')
+  listTemplates() {
+    return this.service.listTemplates();
+  }
+
+  @ApiBearerAuth("jwt")
+  @Post('/from-template')
+  createFromTemplate(@Body() dto: CreateAgentFromTemplateDto, @SolidRequestContextDecorator() solidRequestContext: SolidRequestContextDto) {
+    return this.service.createFromTemplate(dto, solidRequestContext);
+  }
+
+  @ApiBearerAuth("jwt")
+  @Get('/model-providers')
+  modelProviders() {
+    return this.service.modelProviders();
+  }
+
+  @ApiBearerAuth("jwt")
+  @Get(':id/publish-state')
+  publishState(@Param('id', ParseIntPipe) id: number) {
+    return this.service.publishState(id);
+  }
+
+  @ApiBearerAuth("jwt")
+  @Post(':id/versions/:versionId/restore')
+  restoreVersion(@Param('id', ParseIntPipe) id: number, @Param('versionId', ParseIntPipe) versionId: number,
+    @Body() dto: RestoreAgentConfigVersionDto) {
+    return this.service.restoreVersion(id, versionId, dto);
   }
 
   @ApiBearerAuth("jwt")

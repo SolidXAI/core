@@ -154,6 +154,10 @@ export class MenuItemMetadataService extends CRUDService<MenuItemMetadata> {
           if (!i.parentMenuItem) {
             return true
           } else {
+            // A grouping item (no action) only holds other items; it is dropped below when none are visible.
+            if (!i.action) {
+              return true;
+            }
             if (i.action.type === 'custom') {
               return true;
             }
@@ -207,6 +211,10 @@ export class MenuItemMetadataService extends CRUDService<MenuItemMetadata> {
         }
         if (children.length > 0) {
           data["children"] = await this.buildMenuTree(children, allMenuItems, activeUser);
+        }
+        // A nested grouping item with nothing visible inside would be an empty heading.
+        if (rootItem.parentMenuItem && !rootItem.action && !(data["children"]?.length > 0)) {
+          return null;
         }
         return data;
 

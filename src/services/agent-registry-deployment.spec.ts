@@ -22,8 +22,9 @@ describe('agent deployment audit persistence', () => {
         const result = await service.updateDeployment(1, { runner: 'local', processCpu: 512 });
         expect(repository.save).toHaveBeenCalledWith(expect.objectContaining({ id: 1, runner: 'local', processCpu: 512 }));
         expect(repository.update).not.toHaveBeenCalled();
-        expect(draftUpdate.execute).toHaveBeenCalledTimes(1);
-        expect(result.status).toBe('draft');
+        // Deployment settings are live and never take a published agent offline.
+        expect(draftUpdate.execute).not.toHaveBeenCalled();
+        expect(result.status).toBe('active');
     });
     it('does not save or mark Draft for an unchanged deployment', async () => {
         await service.updateDeployment(1, { runner: 'docker' });

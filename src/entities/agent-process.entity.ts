@@ -57,6 +57,15 @@ export class AgentProcess extends CommonEntity {
     @Column({ type: "integer" })
     configVersion: number = 0;
 
+    // A preview worker runs one admin's unpublished draft (AgentHub "Test draft"). It never serves other
+    // users or claims jobs. NULL on ordinary workers.
+    @Column({ type: "integer", nullable: true })
+    previewUserId: number | null;
+
+    // Checksum of the draft snapshot the preview worker loaded; a different draft needs a new worker.
+    @Column({ type: "varchar", nullable: true })
+    previewChecksum: string | null;
+
     @Column({ type: "integer" })
     openSessions: number = 0;
 

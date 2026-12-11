@@ -135,6 +135,23 @@ export class AuthenticationController {
         return this.apiKeyService.generate(activeUser.sub, dto);
     }
 
+    /**
+     * Short-lived key for AgentHub chat sign-in. Only from a signed-in browser
+     * session: a request made with an API key or an embed token is refused, so
+     * a chat key can never be used to mint the next one.
+     */
+    @ApiBearerAuth("jwt")
+    @Post('api-keys/agent-chat')
+    @HttpCode(HttpStatus.CREATED)
+    @Header('Cache-Control', 'no-store')
+    generateAgentChatKey(@ActiveUser() activeUser: ActiveUserData) {
+        this.requireInteractiveSession(activeUser);
+        if (activeUser?.apiKeyId) {
+            throw new ForbiddenException('Sign in to SolidX to start an AgentHub chat');
+        }
+        return this.apiKeyService.generateAgentChatKey(activeUser.sub);
+    }
+
     @ApiBearerAuth("jwt")
     @Post('api-keys/users/:userId')
     @HttpCode(HttpStatus.CREATED)

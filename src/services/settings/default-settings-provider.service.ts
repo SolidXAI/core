@@ -492,6 +492,17 @@ const getSolidCoreSettings = (isProd: boolean) =>
     },
     {
       moduleName: "solid-core",
+      key: "agentHubDefaultModule",
+      value: "",
+      level: SettingLevel.SystemAdminEditable,
+      label: "AgentHub Default Module",
+      group: "ai-settings",
+      sortOrder: 70,
+      controlType: "shortText",
+      helpText: "Module name new AgentHub agents belong to, for example solid-core. When set, the create dialog does not ask for a module.",
+    },
+    {
+      moduleName: "solid-core",
       key: "solidxAgentHubPublicWsScheme",
       value: process.env.AGENT_HUB_PUBLIC_WS_SCHEME || "ws",
       level: SettingLevel.SystemAdminReadonly,

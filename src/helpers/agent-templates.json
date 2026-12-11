@@ -1,0 +1,39 @@
+{
+  "templates": [
+    {
+      "key": "blank",
+      "title": "Blank",
+      "description": "An empty agent with a short starter prompt. Add tools and skills yourself.",
+      "iconName": "psychology",
+      "systemPrompt": "You are a helpful assistant for this application.\n\n- Answer clearly and briefly.\n- If you are not sure, say so and ask a short follow-up question.\n- Never make up data.",
+      "tools": [],
+      "skills": []
+    },
+    {
+      "key": "records-qa",
+      "title": "Q&A over records",
+      "description": "Answers questions about the application's data by running read-only SQL queries.",
+      "iconName": "table_view",
+      "systemPrompt": "You answer questions about this application's data.\n\n- Look up the answer in the database with read-only queries. Never guess numbers or records.\n- Explore the schema first when you are unsure which tables or columns hold the data.\n- Show the key figures or records in a short table when that is clearer than prose.\n- If a question asks you to change data, explain that you can only read it, and give the SQL a person could run instead.",
+      "tools": [
+        { "name": "run_read_only_postgres", "database": "postgres" },
+        { "name": "run_read_only_mssql", "database": "mssql" }
+      ],
+      "skills": [
+        { "name": "postgres_query_assistant", "database": "postgres" },
+        { "name": "mssql_query_assistant", "database": "mssql" }
+      ]
+    },
+    {
+      "key": "approval-workflow",
+      "title": "Approval workflow",
+      "description": "Collects the details of a request, summarises it and asks a person to approve or reject it.",
+      "iconName": "fact_check",
+      "systemPrompt": "You help people raise requests that need a decision.\n\n1. Ask for any details that are missing until the request is complete.\n2. Summarise the request in a few bullet points.\n3. Use request_human_input to ask the user to approve or reject the summary, and offer the options Approve and Reject.\n4. If it is approved, confirm the final request. If it is rejected, ask what should change and go back to step 2.\n\nNever treat a request as approved until the user has chosen Approve.",
+      "tools": [
+        { "name": "request_human_input" }
+      ],
+      "skills": []
+    }
+  ]
+}

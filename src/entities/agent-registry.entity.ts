@@ -40,8 +40,9 @@ export class AgentRegistry extends CommonEntity {
     @Column({ type: "varchar" })
     reasoningModelKey: string;
 
-    @Column({ type: "varchar" })
-    fastModelKey: string;
+    /** Optional. When empty, AgentHub uses the main (reasoning) model for fast tasks too. */
+    @Column({ type: "varchar", nullable: true })
+    fastModelKey: string | null;
 
     @Column({ type: "varchar", default: "draft" })
     status: string = "draft";
@@ -57,6 +58,10 @@ export class AgentRegistry extends CommonEntity {
 
     @Column({ type: "integer", nullable: true, default: 1 })
     configVersion?: number = 1;
+
+    // The ss_agent_config_version row that is live. The agent row and its links are the draft.
+    @Column({ type: "integer", nullable: true })
+    publishedVersionId?: number | null;
 
     @Column({ ...getColumnType('boolean'), name: "is_builtin", default: false })
     isBuiltin: boolean = false;

@@ -34,6 +34,9 @@ export interface ActiveUserData {
   /** The API key backing a short-lived admin embed access token. */
   portalApiKeyId?: number;
 
+  /** Set when the request was authenticated with a personal API key (solidx-api-key header). */
+  apiKeyId?: number;
+
   /**
    * The subject's (user) roles.
    * These are part of the JWT token, we simply decode them.

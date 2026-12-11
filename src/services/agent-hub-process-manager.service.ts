@@ -22,14 +22,14 @@ export class AgentHubProcessManagerService {
     return base;
   }
 
-  private async request<T>(method: 'GET' | 'POST', path: string, authorization: string, data?: unknown): Promise<T> {
+  private async request<T>(method: 'GET' | 'POST', path: string, authorization: string, data?: unknown, timeout = 15000): Promise<T> {
     try {
       const response = await this.httpService.axiosRef.request<T>({
         url: `${this.getBaseUrl()}${path}`,
         method,
         headers: { Authorization: authorization },
         data,
-        timeout: 15000,
+        timeout,
       });
       return response.data;
     } catch (error: any) {
@@ -50,6 +50,12 @@ export class AgentHubProcessManagerService {
     const url = this.settingService.getConfigValue<any>('solidxAgentHubBackendUrl');
     if ((enabled !== true && enabled !== 'true') || typeof url !== 'string' || !url.trim()) return null;
     return this.request('POST', '/api/catalog/reseed', authorization);
+  }
+
+  /** One small model call with a saved provider, made by AgentHub the way an agent worker would. */
+  testProvider(authorization: string, providerId: string, model: string): Promise<{ ok: boolean; latencyMs?: number; model?: string; error?: string }> {
+    // AgentHub gives the model call 20 seconds; leave room for the round trip.
+    return this.request('POST', '/api/providers/test', authorization, { providerId, model }, 35000);
   }
 
   listProcesses(authorization: string): Promise<any[]> {

@@ -47,10 +47,10 @@ export class CreateAgentRegistryDto {
     @ApiProperty()
     reasoningModelKey: string;
 
-    @IsNotEmpty()
+    @IsOptional()
     @IsString()
-    @ApiProperty()
-    fastModelKey: string;
+    @ApiProperty({ required: false, nullable: true, description: "Fast model; when empty the main model is used." })
+    fastModelKey?: string | null;
 
     @IsNotEmpty()
     @IsString()
