@@ -7,7 +7,7 @@ import { CacheModule } from '@nestjs/cache-manager';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { CacheManagerOptions } from './config/cache.options';
 import { ConfigModule } from '@nestjs/config';
-import Joi from '@hapi/joi';
+import Joi from 'joi';
 
 @Module({
   imports: [
