@@ -55,6 +55,7 @@ describe('creating an agent from a template', () => {
         expect(id).toBeNull();
         expect(dto.agent).toEqual(expect.objectContaining({
             name: 'sales-data', title: 'Sales data', reasoningModelKey: 'openai:gpt-x', fastModelKey: null, moduleId: 1,
+            stepLimit: 100, turnStepLimit: 20, costLimit: 3,
         }));
         expect(dto.agent.systemPrompt).toContain('read-only');
         expect(dto.links).toEqual({
@@ -89,7 +90,7 @@ describe('creating an agent from a template', () => {
 
     it('refuses without a provider key and default model, or with an unknown template', async () => {
         const noKey = setup({ settings: { solidXGenAiCodeBuilderConfig: JSON.stringify({ providers: { openai: { apiKey: '' } }, models: { default: { providerId: 'openai', model: 'gpt-x' } } }) } });
-        await expect(noKey.service.createFromTemplate({ templateKey: 'blank', title: 'A' }, {})).rejects.toThrow(/AI provider/);
+        await expect(noKey.service.createFromTemplate({ templateKey: 'blank', title: 'A' }, {})).rejects.toThrow(/default main model/);
         const { service } = setup();
         await expect(service.createFromTemplate({ templateKey: 'nope', title: 'A' }, {})).rejects.toThrow(BadRequestException);
     });
@@ -99,5 +100,11 @@ describe('creating an agent from a template', () => {
         const { templates, defaultModule } = service.listTemplates();
         expect(templates.map((template) => template.key)).toEqual(['blank', 'records-qa', 'approval-workflow']);
         expect(defaultModule).toBe('solid-core');
+    });
+
+    it('says whether a default main model with a provider key is set, so the dialog can warn before Create', () => {
+        expect(setup().service.listTemplates().mainModelReady).toBe(true);
+        const unset = setup({ settings: { solidXGenAiCodeBuilderConfig: JSON.stringify({ providers: { google: { apiKey: 'k' } }, models: { default: { providerId: '', model: '' } } }) } });
+        expect(unset.service.listTemplates().mainModelReady).toBe(false);
     });
 });

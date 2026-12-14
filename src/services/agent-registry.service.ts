@@ -345,7 +345,16 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
     return {
       templates: AGENT_TEMPLATES.map(({ key, title, description, iconName }) => ({ key, title, description, iconName })),
       defaultModule: defaultModule || null,
+      // Lets the dialog say up front that a default main model is needed, instead of failing on Create.
+      mainModelReady: this.mainModelReady(),
     };
+  }
+
+  /** A default main model is set and its provider has an API key: what createFromTemplate needs. */
+  private mainModelReady(): boolean {
+    const { providers, models } = this.modelProviders();
+    const main = models.default;
+    return !!main && providers.some((provider) => provider.id === main.providerId && provider.hasKey);
   }
 
   /**
@@ -359,10 +368,9 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
     const title = dto.title.trim();
     if (!title) throw new BadRequestException('Give the agent a name.');
 
-    const { providers, models } = this.modelProviders();
-    const main = models.default;
-    if (!main || !providers.some((provider) => provider.id === main.providerId && provider.hasKey)) {
-      throw new BadRequestException('Add an AI provider with an API key and choose a default main model in Settings, under AI Settings, before creating an agent.');
+    const main = this.modelProviders().models.default;
+    if (!main || !this.mainModelReady()) {
+      throw new BadRequestException('Choose a default main model, from a provider with an API key, under Agent, Settings, AI providers, before creating an agent.');
     }
 
     const moduleRepository = this.entityManager.getRepository(ModuleMetadata);
@@ -402,6 +410,11 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
         requiredInputs: '[]',
         reasoningModelKey: `${main.providerId}:${main.model}`,
         fastModelKey: null,
+        // Required fields: the generic save validates them and does not fill entity defaults, so send the
+        // same defaults the full editor starts with (and the metadata declares).
+        stepLimit: 100,
+        turnStepLimit: 20,
+        costLimit: 3,
         moduleId: module.id,
       },
       links: {
@@ -547,7 +560,23 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
     wanted: Array<{ id: number; fields: Record<string, any> }>, catalogEntity: any, skipMissing = false,
   ): Promise<void> {
     const repo = manager.getRepository<any>(entity);
-    const links = await repo.find({ where: { agentRegistry: { id: agentId } }, relations: { [catalogKey]: true } });
+    // Each link has a computed unique key built from fields of the agent and the linked record (for example
+    // "<agent name>:<role name>" or "<agent id>:<tool id>"). The key is recomputed on every save from the
+    // relations on the row, so both must be full loaded records, never bare { id } references: with those the
+    // key comes out empty or partial and two links collide on the unique index.
+    const agent = await manager.getRepository(AgentRegistry).findOne({ where: { id: agentId } });
+    if (!agent) throw new NotFoundException(`Agent ${agentId} was not found.`);
+    // Removed links are soft-deleted and keep their unique key, so adding the same record back must restore
+    // the old row; inserting a new one would hit the unique index.
+    const allLinks = await repo.find({
+      where: { agentRegistry: { id: agentId } }, relations: { agentRegistry: true, [catalogKey]: true }, withDeleted: true,
+    });
+    const links = allLinks.filter((link: any) => !link.deletedAt);
+    const removed = new Map<number, any>();
+    for (const link of allLinks) {
+      const catalogId = link[catalogKey]?.id;
+      if (link.deletedAt && catalogId && !removed.has(catalogId)) removed.set(catalogId, link);
+    }
     const wantedById = new Map(wanted.map((item) => [Number(item.id), item.fields]));
     const seen = new Set<number>();
     for (const link of links) {
@@ -569,7 +598,13 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
         if (skipMissing) continue;
         throw new BadRequestException(`Linked record ${catalogId} no longer exists. Refresh and try again.`);
       }
-      await repo.save(repo.create({ agentRegistry: { id: agentId }, [catalogKey]: { id: catalogId }, ...fields }));
+      const previous = removed.get(catalogId);
+      if (previous) {
+        await repo.recover(previous);
+        await repo.save(Object.assign(previous, { agentRegistry: agent, [catalogKey]: catalog, deletedTracker: 'not-deleted' }, fields));
+      } else {
+        await repo.save(repo.create({ agentRegistry: agent, [catalogKey]: catalog, ...fields }));
+      }
     }
   }
 
