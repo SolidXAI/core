@@ -602,7 +602,7 @@ export class ChatterMessageService extends CRUDService<ChatterMessage> {
 
         return {
             stream: response.data,
-            mimeType: response.headers?.['content-type'] || 'application/octet-stream',
+            mimeType: String(response.headers?.['content-type'] || 'application/octet-stream'),
             originalFileName: fileNameMatch?.[1] || `odoo-attachment-${attachmentId}`,
         };
     }
