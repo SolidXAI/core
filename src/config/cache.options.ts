@@ -36,6 +36,9 @@ export const CacheManagerOptions: CacheModuleAsyncOptions = {
 
 // Retries allowed before the first connect; after that, retry forever.
 const REDIS_STARTUP_MAX_RETRIES = 10;
+// Longest a cache call may wait, e.g. while queued during a reconnect. Override with REDIS_COMMAND_TIMEOUT_MS.
+const DEFAULT_REDIS_COMMAND_TIMEOUT_MS = 3000;
+const TIMED_STORE_OPS = new Set(['get', 'set', 'del', 'mget', 'mset', 'mdel', 'keys', 'reset', 'ttl']);
 
 async function createRedisStore(configService: ConfigService<Record<string, unknown>, false>) {
     const logger = new Logger('RedisCache');
@@ -52,12 +55,40 @@ async function createRedisStore(configService: ConfigService<Record<string, unkn
         },
         // Ping every 30s to detect dead connections.
         pingInterval: 30000,
-        // Fail fast while disconnected instead of hanging requests.
-        disableOfflineQueue: true,
+        // The offline queue stays on: commands issued while reconnecting wait and run
+        // once Redis is back, so short restarts are absorbed. withCommandTimeout caps
+        // how long a caller waits, so a long outage fails requests instead of hanging them.
     });
     // Attach before connect; an unhandled 'error' event crashes the client and stops reconnects.
     client.on('error', (err) => logger.error(`Redis client error: ${err?.message}`, err?.stack));
     client.once('ready', () => { hasConnected = true; });
     await client.connect();
-    return redisInsStore(client as RedisClientType);
+    const timeoutMs =
+        parseInt(configService.get<string>('REDIS_COMMAND_TIMEOUT_MS') ?? '', 10) ||
+        DEFAULT_REDIS_COMMAND_TIMEOUT_MS;
+    return withCommandTimeout(redisInsStore(client as RedisClientType), timeoutMs);
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, op: string): Promise<T> {
+    let timer: NodeJS.Timeout;
+    const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Redis ${op} timed out after ${ms}ms`)), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+// Puts a time limit on the store's Redis operations. A timed-out call rejects
+// (callers see an error, never a silent miss); the command itself is not
+// cancelled and still runs once Redis reconnects. Other properties pass through.
+function withCommandTimeout<S extends object>(store: S, ms: number): S {
+    return new Proxy(store, {
+        get(target, prop, receiver) {
+            const value = Reflect.get(target, prop, receiver);
+            if (typeof prop !== 'string' || !TIMED_STORE_OPS.has(prop) || typeof value !== 'function') {
+                return value;
+            }
+            return (...args: unknown[]) =>
+                withTimeout(Promise.resolve(value.apply(target, args)), ms, prop);
+        },
+    });
 }
