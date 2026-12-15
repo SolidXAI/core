@@ -1,4 +1,5 @@
 import { CacheModuleAsyncOptions } from '@nestjs/cache-manager';
+import { Logger } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 // cache-manager-redis-yet, not cache-manager-redis-store. The latter stops at
 // 3.0.1 and implements the cache-manager v4 store contract: it expects an
@@ -33,10 +34,22 @@ export const CacheManagerOptions: CacheModuleAsyncOptions = {
 };
 
 async function createRedisStore(configService: ConfigService<Record<string, unknown>, false>) {
-    return await redisStore({
+    const store = await redisStore({
         socket: {
             host: configService.get<string>('REDIS_HOST'),
             port: parseInt(configService.get<string>('REDIS_PORT')!),
+            // Keep retrying after a Redis restart instead of giving up.
+            reconnectStrategy: (retries) => Math.min(retries * 100, 3000),
         },
+        // Detect dead connections that the OS has not reported yet.
+        pingInterval: 30000,
+        // While disconnected, fail commands immediately instead of queueing
+        // them until reconnect (which made login hang until the gateway 504'd).
+        disableOfflineQueue: true,
     });
+    // Without an 'error' listener the client's error event is thrown as an
+    // uncaught exception, which breaks reconnection. Log it instead.
+    const logger = new Logger('RedisCache');
+    store.client.on('error', (err) => logger.error(`Redis client error: ${err?.message}`, err?.stack));
+    return store;
 }
