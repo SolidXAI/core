@@ -38,17 +38,15 @@ async function createRedisStore(configService: ConfigService<Record<string, unkn
         socket: {
             host: configService.get<string>('REDIS_HOST'),
             port: parseInt(configService.get<string>('REDIS_PORT')!),
-            // Keep retrying after a Redis restart instead of giving up.
+            // Retry forever, backing off up to 3s.
             reconnectStrategy: (retries) => Math.min(retries * 100, 3000),
         },
-        // Detect dead connections that the OS has not reported yet.
+        // Ping every 30s to detect dead connections.
         pingInterval: 30000,
-        // While disconnected, fail commands immediately instead of queueing
-        // them until reconnect (which made login hang until the gateway 504'd).
+        // Fail fast while disconnected instead of hanging requests.
         disableOfflineQueue: true,
     });
-    // Without an 'error' listener the client's error event is thrown as an
-    // uncaught exception, which breaks reconnection. Log it instead.
+    // Log errors; an unhandled 'error' event crashes the client and stops reconnects.
     const logger = new Logger('RedisCache');
     store.client.on('error', (err) => logger.error(`Redis client error: ${err?.message}`, err?.stack));
     return store;
