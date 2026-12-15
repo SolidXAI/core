@@ -9,7 +9,8 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 // `SET` - silently discarding every TTL passed anywhere in the app and leaving
 // Redis keys that never expire. redis-yet implements the v5 contract and
 // writes with `PX`, so millisecond TTLs land correctly.
-import { redisStore } from 'cache-manager-redis-yet';
+import { redisInsStore } from 'cache-manager-redis-yet';
+import { createClient, RedisClientType } from 'redis';
 import { isRedisConfigured } from 'src/helpers/environment.helper';
 
 export const CacheManagerOptions: CacheModuleAsyncOptions = {
@@ -33,21 +34,30 @@ export const CacheManagerOptions: CacheModuleAsyncOptions = {
     inject: [ConfigService],
 };
 
+// Retries allowed before the first connect; after that, retry forever.
+const REDIS_STARTUP_MAX_RETRIES = 10;
+
 async function createRedisStore(configService: ConfigService<Record<string, unknown>, false>) {
-    const store = await redisStore({
+    const logger = new Logger('RedisCache');
+    let hasConnected = false;
+    const client = createClient({
         socket: {
             host: configService.get<string>('REDIS_HOST'),
             port: parseInt(configService.get<string>('REDIS_PORT')!),
-            // Retry forever, backing off up to 3s.
-            reconnectStrategy: (retries) => Math.min(retries * 100, 3000),
+            // Fail boot if Redis is unreachable; once connected, retry forever, backing off up to 3s.
+            reconnectStrategy: (retries, cause) =>
+                !hasConnected && retries >= REDIS_STARTUP_MAX_RETRIES
+                    ? new Error(`Redis unreachable at startup: ${cause?.message}`)
+                    : Math.min(retries * 100, 3000),
         },
         // Ping every 30s to detect dead connections.
         pingInterval: 30000,
         // Fail fast while disconnected instead of hanging requests.
         disableOfflineQueue: true,
     });
-    // Log errors; an unhandled 'error' event crashes the client and stops reconnects.
-    const logger = new Logger('RedisCache');
-    store.client.on('error', (err) => logger.error(`Redis client error: ${err?.message}`, err?.stack));
-    return store;
+    // Attach before connect; an unhandled 'error' event crashes the client and stops reconnects.
+    client.on('error', (err) => logger.error(`Redis client error: ${err?.message}`, err?.stack));
+    client.once('ready', () => { hasConnected = true; });
+    await client.connect();
+    return redisInsStore(client as RedisClientType);
 }
