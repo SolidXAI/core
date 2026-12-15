@@ -51,7 +51,7 @@ export class ModuleTestDataService {
 
   async setupTestData(modulesToTest?: string[]): Promise<void> {
     const testDataFiles = this.testDataFiles;
-    const filteredFiles = modulesToTest?.length ? testDataFiles.filter((file) => modulesToTest.includes(file.moduleMetadata?.name)) : testDataFiles;
+    const filteredFiles = modulesToTest?.length ? testDataFiles.filter((file) => modulesToTest.includes(this.testDataName(file))) : testDataFiles;
 
     if (filteredFiles.length === 0) {
       this.logger.warn('No modules matched the provided modulesToTest list.');
@@ -60,7 +60,7 @@ export class ModuleTestDataService {
     }
 
     for (const overallMetadata of filteredFiles) {
-      const moduleName = overallMetadata?.moduleMetadata?.name ?? 'unknown';
+      const moduleName = this.testDataName(overallMetadata);
       this.logger.log(`Processing test data for module: ${moduleName}`);
       console.log(`Processing test data for module: ${moduleName}`);
       await this.seedTestData(overallMetadata);
@@ -70,7 +70,7 @@ export class ModuleTestDataService {
 
   async removeTestData(modulesToTest?: string[]): Promise<void> {
     const testDataFiles = this.testDataFiles;
-    const filteredFiles = modulesToTest?.length ? testDataFiles.filter((file) => modulesToTest.includes(file.moduleMetadata?.name)) : testDataFiles;
+    const filteredFiles = modulesToTest?.length ? testDataFiles.filter((file) => modulesToTest.includes(this.testDataName(file))) : testDataFiles;
 
     if (filteredFiles.length === 0) {
       this.logger.warn('No modules matched the provided modulesToTest list.');
@@ -79,7 +79,7 @@ export class ModuleTestDataService {
     }
 
     for (const overallMetadata of filteredFiles) {
-      const moduleName = overallMetadata?.moduleMetadata?.name ?? 'unknown';
+      const moduleName = this.testDataName(overallMetadata);
       this.logger.log(`Removing test data for module: ${moduleName}`);
       console.log(`Removing test data for module: ${moduleName}`);
       await this.unlinkTestData(overallMetadata);
@@ -210,7 +210,7 @@ export class ModuleTestDataService {
 
   private get testDataFiles(): any[] {
     const typedSolidCoreMetadata = structuredClone(solidCoreMetadata);
-    const testDataFiles = [typedSolidCoreMetadata];
+    const testDataFiles: any[] = [typedSolidCoreMetadata];
     const enabledModules = getDynamicModuleNamesBasedOnMetadata();
     for (const enabledModule of enabledModules) {
       const enabledModuleSeedFile = `src/${enabledModule}/metadata/${enabledModule}-metadata.json`;
@@ -220,12 +220,40 @@ export class ModuleTestDataService {
         const overallMetadata = JSON.parse(fs.readFileSync(fullPath, 'utf-8'));
         testDataFiles.push(overallMetadata);
       }
+
+      // Scenario files (src/<module>/metadata/test-scenarios/*.json) carry a bare `testing` spec
+      // and no moduleMetadata; model definitions are resolved from the application's own metadata.
+      const scenariosDir = path.join(process.cwd(), 'src', enabledModule, 'metadata', 'test-scenarios');
+      if (!fs.existsSync(scenariosDir)) continue;
+      for (const file of fs.readdirSync(scenariosDir).filter((f) => f.endsWith('.json')).sort()) {
+        const fullScenarioPath = path.join(scenariosDir, file);
+        if (!fs.statSync(fullScenarioPath).isFile()) continue;
+        let parsed: any;
+        try {
+          parsed = JSON.parse(fs.readFileSync(fullScenarioPath, 'utf-8'));
+        } catch (err: any) {
+          this.logger.warn(`Skipping unreadable scenario file ${fullScenarioPath}: ${err?.message ?? err}`);
+          continue;
+        }
+        const t = parsed?.testing;
+        if (t && (t.roles?.length || t.users?.length || t.data?.length)) {
+          testDataFiles.push({ scenarioName: path.basename(file, '.json'), testing: t });
+        }
+      }
     }
 
     return testDataFiles;
   }
 
+  private testDataName(file: any): string {
+    return file?.moduleMetadata?.name ?? file?.scenarioName ?? 'unknown';
+  }
+
   private async seedTestData(overallMetadata: any): Promise<void> {
+    if (!overallMetadata.moduleMetadata && overallMetadata.testing) {
+      await this.loadTestData(overallMetadata.testing);
+      return;
+    }
     const moduleMetadata: CreateModuleMetadataDto = overallMetadata.moduleMetadata;
     if (!moduleMetadata) {
       throw new Error('Module metadata missing from test data payload.');
@@ -461,20 +489,20 @@ export class ModuleTestDataService {
   }
 
   private async unlinkTestData(overallMetadata: any): Promise<void> {
-    const moduleMetadata: CreateModuleMetadataDto = overallMetadata.moduleMetadata;
-    if (!moduleMetadata) {
+    const moduleMetadata: CreateModuleMetadataDto | undefined = overallMetadata.moduleMetadata;
+    if (!moduleMetadata && !overallMetadata.testing) {
       throw new Error('Module metadata missing from test data payload.');
     }
 
     const testingData: TestingDataRecord[] = overallMetadata?.testing?.data ?? [];
     if (testingData.length === 0) {
-      this.logger.debug(`No test data found for ${moduleMetadata.name}`);
+      this.logger.debug(`No test data found for ${this.testDataName(overallMetadata)}`);
       return;
     }
 
-    const modelsByName = new Map<string, CreateModelMetadataDto>(
-      (moduleMetadata.models ?? []).map((m) => [m.singularName, m]),
-    );
+    const modelsByName = moduleMetadata
+      ? new Map<string, CreateModelMetadataDto>((moduleMetadata.models ?? []).map((m) => [m.singularName, m]))
+      : await this.loadModelDefinitions(testingData);
 
     for (const entry of [...testingData].reverse()) {
       const modelUserKey = entry.modelUserKey;
