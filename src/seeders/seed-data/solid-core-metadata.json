@@ -14843,6 +14843,19 @@
       "modelUserKey": ""
     },
     {
+      "displayName": "Agent providers",
+      "name": "agent-providers-action",
+      "type": "custom",
+      "domain": "",
+      "context": "{}",
+      "customComponent": "/admin/core/solid-core/agent/providers",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": ""
+    },
+    {
       "displayName": "Jobs inbox",
       "name": "agentSession-inbox-action",
       "type": "custom",
@@ -15335,6 +15348,15 @@
       "moduleUserKey": "solid-core",
       "parentMenuItemUserKey": "agent-menu-item",
       "iconName": "dashboard"
+    },
+    {
+      "displayName": "Providers",
+      "name": "agent-providers-menu-item",
+      "sequenceNumber": 10,
+      "actionUserKey": "agent-providers-action",
+      "moduleUserKey": "solid-core",
+      "parentMenuItemUserKey": "agent-menu-item",
+      "iconName": "hub"
     },
     {
       "displayName": "Agents",
