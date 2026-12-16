@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Headers, Param, Put, Query, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Headers, Param, Post, Put, Query, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ActiveUser } from '../decorators/active-user.decorator';
 import { ActiveUserData } from '../interfaces/active-user-data.interface';
@@ -17,6 +17,10 @@ export class AgentProviderController {
   private bearer(authorization?: string) {
     if (!authorization?.startsWith('Bearer ')) throw new UnauthorizedException();
     return authorization;
+  }
+
+  private ensureAdmin(activeUser: ActiveUserData) {
+    if (!activeUser?.roles?.includes('Admin')) throw new ForbiddenException('Admin role required.');
   }
 
   @ApiBearerAuth('jwt')
@@ -50,11 +54,35 @@ export class AgentProviderController {
                        @Body() body: { enabled?: unknown; program_path?: unknown; config_dir?: unknown },
                        @ActiveUser() activeUser: ActiveUserData) {
     // Which program the server runs: admins only.
-    if (!activeUser?.roles?.includes('Admin')) throw new ForbiddenException('Admin role required.');
-    return this.manager.saveProviderSettings(this.bearer(authorization), providerId, {
-      enabled: body?.enabled !== false,
-      program_path: typeof body?.program_path === 'string' ? body.program_path : '',
-      config_dir: typeof body?.config_dir === 'string' ? body.config_dir : '',
-    });
+    this.ensureAdmin(activeUser);
+    // Forward only the fields sent: the list's on/off switch sends `enabled` alone, and AgentHub keeps the rest.
+    const changes: { enabled?: boolean; program_path?: string; config_dir?: string } = {};
+    if (typeof body?.enabled === 'boolean') changes.enabled = body.enabled;
+    if (typeof body?.program_path === 'string') changes.program_path = body.program_path;
+    if (typeof body?.config_dir === 'string') changes.config_dir = body.config_dir;
+    return this.manager.saveProviderSettings(this.bearer(authorization), providerId, changes);
+  }
+
+  @ApiBearerAuth('jwt')
+  @Get(':providerId/install')
+  getProviderInstall(@Headers('authorization') authorization: string, @Param('providerId') providerId: string) {
+    return this.manager.getProviderInstall(this.bearer(authorization), providerId);
+  }
+
+  @ApiBearerAuth('jwt')
+  @Post(':providerId/install')
+  startProviderInstall(@Headers('authorization') authorization: string, @Param('providerId') providerId: string,
+                       @ActiveUser() activeUser: ActiveUserData) {
+    // Runs the vendor's install script on the AgentHub server: admins only.
+    this.ensureAdmin(activeUser);
+    return this.manager.startProviderInstall(this.bearer(authorization), providerId);
+  }
+
+  @ApiBearerAuth('jwt')
+  @Post(':providerId/install/cancel')
+  cancelProviderInstall(@Headers('authorization') authorization: string, @Param('providerId') providerId: string,
+                        @ActiveUser() activeUser: ActiveUserData) {
+    this.ensureAdmin(activeUser);
+    return this.manager.cancelProviderInstall(this.bearer(authorization), providerId);
   }
 }

@@ -74,8 +74,22 @@ export class AgentHubProcessManagerService {
   }
 
   /** AgentHub itself refuses this unless the caller is an AgentHub admin. */
-  saveProviderSettings(authorization: string, providerId: string, settings: { enabled: boolean; program_path: string; config_dir: string }): Promise<any> {
+  saveProviderSettings(authorization: string, providerId: string, settings: { enabled?: boolean; program_path?: string; config_dir?: string }): Promise<any> {
     return this.request('PUT', `/api/providers/${encodeURIComponent(providerId)}/settings`, authorization, settings);
+  }
+
+  getProviderInstall(authorization: string, providerId: string): Promise<any> {
+    return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}/install`, authorization);
+  }
+
+  /** Runs the vendor's install script on the AgentHub server in the background; AgentHub refuses it unless the
+   *  caller is an AgentHub admin. */
+  startProviderInstall(authorization: string, providerId: string): Promise<any> {
+    return this.request('POST', `/api/providers/${encodeURIComponent(providerId)}/install`, authorization);
+  }
+
+  cancelProviderInstall(authorization: string, providerId: string): Promise<any> {
+    return this.request('POST', `/api/providers/${encodeURIComponent(providerId)}/install/cancel`, authorization);
   }
 
   listProcesses(authorization: string): Promise<any[]> {
