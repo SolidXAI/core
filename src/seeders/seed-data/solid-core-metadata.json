@@ -5683,9 +5683,10 @@
             "isSystem": true,
             "mediaTypes": [
               "image",
-              "file"
+              "file",
+              "pdf"
             ],
-            "mediaMaxSizeKb": 5120,
+            "mediaMaxSizeKb": 10240,
             "required": false,
             "unique": false,
             "index": false,
