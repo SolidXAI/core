@@ -2,6 +2,8 @@ import { BadGatewayException, ConflictException, HttpException, Injectable, NotF
 import { HttpService } from '@nestjs/axios';
 import { SettingService } from './setting.service';
 
+const PROVIDER_CHECK_TIMEOUT_MS = 120_000;
+
 /** Host-to-host API client for the AgentHub runtime manager control plane. */
 @Injectable()
 export class AgentHubProcessManagerService {
@@ -22,14 +24,14 @@ export class AgentHubProcessManagerService {
     return base;
   }
 
-  private async request<T>(method: 'GET' | 'POST', path: string, authorization: string, data?: unknown): Promise<T> {
+  private async request<T>(method: 'GET' | 'POST' | 'PUT', path: string, authorization: string, data?: unknown, timeout = 15000): Promise<T> {
     try {
       const response = await this.httpService.axiosRef.request<T>({
         url: `${this.getBaseUrl()}${path}`,
         method,
         headers: { Authorization: authorization },
         data,
-        timeout: 15000,
+        timeout,
       });
       return response.data;
     } catch (error: any) {
@@ -50,6 +52,30 @@ export class AgentHubProcessManagerService {
     const url = this.settingService.getConfigValue<any>('solidxAgentHubBackendUrl');
     if ((enabled !== true && enabled !== 'true') || typeof url !== 'string' || !url.trim()) return null;
     return this.request('POST', '/api/catalog/reseed', authorization);
+  }
+
+  // ---- the Providers page: CLI providers on the AgentHub server. Checking them starts each CLI: allow time. ----
+
+  listProviders(authorization: string, forceRefresh: boolean): Promise<any> {
+    return this.request('GET', `/api/providers?force_refresh=${forceRefresh}`, authorization, undefined, PROVIDER_CHECK_TIMEOUT_MS);
+  }
+
+  getProvider(authorization: string, providerId: string, forceRefresh: boolean): Promise<any> {
+    return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}?force_refresh=${forceRefresh}`,
+      authorization, undefined, PROVIDER_CHECK_TIMEOUT_MS);
+  }
+
+  getProviderModels(authorization: string, providerId: string): Promise<any> {
+    return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}/models`, authorization, undefined, PROVIDER_CHECK_TIMEOUT_MS);
+  }
+
+  getProviderSettings(authorization: string, providerId: string): Promise<any> {
+    return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}/settings`, authorization);
+  }
+
+  /** AgentHub itself refuses this unless the caller is an AgentHub admin. */
+  saveProviderSettings(authorization: string, providerId: string, settings: { enabled: boolean; program_path: string; config_dir: string }): Promise<any> {
+    return this.request('PUT', `/api/providers/${encodeURIComponent(providerId)}/settings`, authorization, settings);
   }
 
   listProcesses(authorization: string): Promise<any[]> {
