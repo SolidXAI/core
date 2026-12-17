@@ -13,6 +13,8 @@ type RunStepsArgs = Parameters<SetupManagerDeps["runSteps"]>[0];
 interface FakeOptions {
   /** Setup id → number of attempts that throw before one succeeds. */
   failures?: Record<string, number>;
+  /** Setup id → number of ready checks (kind "ready") that throw before one succeeds. */
+  readyFailures?: Record<string, number>;
   /** Setup id → resources the setup's steps saved. */
   resources?: Record<string, Record<string, unknown>>;
   /** Setup id → browser state the setup returns. */
@@ -21,9 +23,14 @@ interface FakeOptions {
 
 function build(setups: SetupSpec[], opts: FakeOptions = {}) {
   const failuresLeft: Record<string, number> = { ...opts.failures };
+  const readyFailuresLeft: Record<string, number> = { ...opts.readyFailures };
   const calls: RunStepsArgs[] = [];
   const runSteps = jest.fn(async (args: RunStepsArgs) => {
     calls.push(args);
+    if (args.kind === "ready" && (readyFailuresLeft[args.setup.id] ?? 0) > 0) {
+      readyFailuresLeft[args.setup.id]--;
+      throw new Error(`not ready ${args.setup.id}`);
+    }
     if ((failuresLeft[args.setup.id] ?? 0) > 0) {
       failuresLeft[args.setup.id]--;
       throw new Error(`boom ${args.setup.id}\nsecond line`);
@@ -423,5 +430,106 @@ describe("SetupManager", () => {
     await expect(manager.acquire("missing", { forScenarioId: "s1", fresh: false })).rejects.toBeInstanceOf(
       SetupFailedError,
     );
+  });
+
+  describe("mobile setups (no cache)", () => {
+    const mobile = (id: string, extra: Partial<SetupSpec> = {}) => setup(id, { type: "mobile", ...extra } as Partial<SetupSpec>);
+
+    it("rebuilds the whole chain for every consumer and never touches the store", async () => {
+      const { manager, calls, store } = build(
+        [mobile("login", { exports: ["token"] }), mobile("cart", { from: "login" })],
+        { resources: { login: { token: "t" } } },
+      );
+
+      const getSpy = jest.spyOn(store, "get");
+      const setSpy = jest.spyOn(store, "set");
+      const first = await manager.acquire("cart", { forScenarioId: "s1", fresh: false });
+      const second = await manager.acquire("cart", { forScenarioId: "s2", fresh: false });
+
+      expect(calls.map((c) => `${c.kind}:${c.setup.id}`)).toEqual(["setup:login", "setup:cart", "setup:login", "setup:cart"]);
+      expect(calls[1].startFrom?.exports).toEqual({ token: "t" });
+      expect([first.reused, second.reused]).toEqual([false, false]);
+      expect(first.state.exports).toEqual({ token: "t" });
+      expect(getSpy).not.toHaveBeenCalled();
+      expect(setSpy).not.toHaveBeenCalled();
+      expect(manager.ranWithTeardown()).toEqual([]);
+    });
+
+    it("runs the leaf ready check once in the current context after the chain", async () => {
+      const { manager, calls } = build([mobile("login"), mobile("cart", { from: "login", ready: [STEP] })]);
+
+      await manager.acquire("cart", { forScenarioId: "s1", fresh: false });
+
+      expect(calls.map((c) => `${c.kind}:${c.setup.id}`)).toEqual(["setup:login", "setup:cart", "ready:cart"]);
+      expect(calls[2].inCurrentContext).toBe(true);
+    });
+
+    it("retries the whole chain once when a setup fails, then succeeds", async () => {
+      const { manager, calls } = build([mobile("login"), mobile("cart", { from: "login" })], { failures: { cart: 1 } });
+
+      const result = await manager.acquire("cart", { forScenarioId: "s1", fresh: false });
+
+      expect(result.reused).toBe(false);
+      expect(calls.map((c) => `${c.setup.id}#${c.attempt}`)).toEqual(["login#1", "cart#1", "login#2", "cart#2"]);
+    });
+
+    it("retries the whole chain when the ready check fails, and blocks only that consumer after a second failure", async () => {
+      const { manager, calls } = build([mobile("login"), mobile("cart", { from: "login", ready: [STEP] })], {
+        readyFailures: { cart: 2 },
+      });
+      const result = await manager.acquire("cart", { forScenarioId: "s1", fresh: false }).catch((e) => e);
+
+      expect(result).toBeInstanceOf(SetupFailedError);
+      expect(calls.map((c) => `${c.kind}:${c.setup.id}`)).toEqual([
+        "setup:login", "setup:cart", "ready:cart", "setup:login", "setup:cart", "ready:cart",
+      ]);
+      // the clean-start contract: the root call of every attempt has no startFrom
+      expect(calls.filter((c) => c.kind === "setup" && c.setup.id === "login").map((c) => c.startFrom)).toEqual([undefined, undefined]);
+
+      // a later consumer rebuilds and passes: nothing was marked failed for the run
+      const next = await manager.acquire("cart", { forScenarioId: "s2", fresh: false });
+      expect(next.reused).toBe(false);
+    });
+
+    it("recovers when the ready check fails once", async () => {
+      const { manager, calls } = build([mobile("login"), mobile("cart", { from: "login", ready: [STEP] })], {
+        readyFailures: { cart: 1 },
+      });
+      await manager.acquire("cart", { forScenarioId: "s1", fresh: false });
+      expect(calls.map((c) => `${c.kind}:${c.setup.id}#${c.attempt}`)).toEqual([
+        "setup:login#1", "setup:cart#1", "ready:cart#1", "setup:login#2", "setup:cart#2", "ready:cart#1",
+      ]);
+    });
+
+    it("gives teardowns in reverse chain order, including those of earlier attempts, once per consumer", async () => {
+      const { manager } = build(
+        [mobile("login", { teardown: [STEP] }), mobile("cart", { from: "login", teardown: [STEP] })],
+        { failures: { cart: 1 } },
+      );
+
+      await manager.acquire("cart", { forScenarioId: "s1", fresh: false });
+
+      expect(manager.takeConsumerTeardowns("s1").map((d) => d.setupId)).toEqual(["cart", "login", "login"]);
+      expect(manager.takeConsumerTeardowns("s1")).toEqual([]);
+      expect(manager.ranWithTeardown()).toEqual([]);
+    });
+
+    it("keeps the teardowns of the setups that ran when the chain fails for good", async () => {
+      const { manager } = build(
+        [mobile("login", { teardown: [STEP] }), mobile("cart", { from: "login" })],
+        { failures: { cart: 2 } },
+      );
+
+      await expect(manager.acquire("cart", { forScenarioId: "s1", fresh: false })).rejects.toBeInstanceOf(SetupFailedError);
+
+      expect(manager.takeConsumerTeardowns("s1").map((d) => d.setupId)).toEqual(["login", "login"]);
+    });
+
+    it("leaves web setups cached", async () => {
+      const { manager, runSteps } = build([setup("auth")]);
+      await manager.acquire("auth", { forScenarioId: "s1", fresh: false });
+      await manager.acquire("auth", { forScenarioId: "s2", fresh: false });
+      expect(runSteps).toHaveBeenCalledTimes(1);
+    });
   });
 });

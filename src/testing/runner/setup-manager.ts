@@ -1,6 +1,6 @@
 import type { SetupSpec, StepBlock } from "../contracts/testing-metadata.types";
 import type { Reporter } from "../reporter/reporter.types";
-import { setupHash } from "./setup-graph";
+import { setupChain, setupHash } from "./setup-graph";
 import type { SessionKey, SessionStore, SetupState } from "./session-store";
 
 export class SetupFailedError extends Error {
@@ -75,6 +75,8 @@ export class SetupManager {
     if (failure !== undefined) throw new SetupFailedError(setupId, failure);
 
     const setup = this.requireSetup(setupId);
+    // Mobile app state cannot be copied or cached: every consumer rebuilds the whole chain.
+    if (setup.type === "mobile") return this.acquireUncached(setup, opts.forScenarioId);
     const key = this.keyFor(setup);
     const { forScenarioId } = opts;
 
@@ -179,6 +181,86 @@ export class SetupManager {
   }
 
   /**
+   * No-cache mode (mobile setups). Runs the whole `from` chain, root first, each setup starting from the exports of the
+   * one before it, then the leaf's `ready` check in the same session (`inCurrentContext`). Never reads or writes the
+   * store. A failure anywhere (a setup or the ready check) retries the whole chain once (MAX_ATTEMPTS): the caller's
+   * runSteps must start each attempt from a clean app. A second failure throws SetupFailedError for this consumer only
+   * (the setup is not marked failed for the run). Teardowns of every setup that ran, in every attempt, go to
+   * takeConsumerTeardowns(forScenarioId), newest first (reverse chain order).
+   */
+  private async acquireUncached(leaf: SetupSpec, forScenarioId: string): Promise<AcquireResult> {
+    const chain = setupChain(leaf.id, this.deps.setups).map((id) => this.requireSetup(id));
+    let lastError: unknown;
+    let failedSetup = leaf;
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const attemptStarted = Date.now();
+      let state: SetupState | undefined;
+      let current = leaf;
+      try {
+        for (const setup of chain) {
+          current = setup;
+          this.deps.reporter.onSetupStart?.({ setupId: setup.id, attempt, forScenarioId });
+          const stepStarted = Date.now();
+          let result: Awaited<ReturnType<SetupManagerDeps["runSteps"]>>;
+          try {
+            result = await this.deps.runSteps({
+              kind: "setup",
+              setup,
+              steps: setup.steps,
+              attempt,
+              forScenarioId,
+              startFrom: state,
+            });
+          } catch (error) {
+            this.deps.reporter.onSetupEnd?.({
+              setupId: setup.id,
+              attempt,
+              ok: false,
+              durationMs: Date.now() - stepStarted,
+              error: messageOf(error),
+              reused: false,
+              forScenarioId,
+            });
+            throw error;
+          }
+          this.deps.reporter.onSetupEnd?.({
+            setupId: setup.id,
+            attempt,
+            ok: true,
+            durationMs: Date.now() - stepStarted,
+            reused: false,
+            forScenarioId,
+          });
+          const exports: Record<string, unknown> = { ...state?.exports };
+          for (const name of setup.exports ?? []) {
+            if (name in result.resources) exports[name] = result.resources[name];
+          }
+          state = {
+            storageState: result.state?.storageState ?? state?.storageState,
+            sessionStorage: result.state?.sessionStorage ?? state?.sessionStorage,
+            exports,
+          };
+          if ((setup.teardown?.length ?? 0) > 0) {
+            const due = this.consumerTeardowns.get(forScenarioId) ?? [];
+            due.push({ setupId: setup.id, state: cloneState(state) });
+            this.consumerTeardowns.set(forScenarioId, due);
+          }
+        }
+        // The leaf's ready check, in the same app session the chain just built.
+        current = leaf;
+        if ((leaf.ready?.length ?? 0) > 0 && state !== undefined) {
+          await this.runReadyCheck(leaf, state, forScenarioId, true);
+        }
+        return { state: cloneState(state as SetupState), reused: false, durationMs: Date.now() - attemptStarted };
+      } catch (error) {
+        lastError = error;
+        failedSetup = current;
+      }
+    }
+    throw new SetupFailedError(leaf.id, `Setup "${failedSetup.name}" failed: ${firstLine(messageOf(lastError))}`);
+  }
+
+  /**
    * A parent a child is about to build on. A parent taken from the cache must pass its `ready` check first: a setup
    * that changed server-side data (an emptied basket, say) leaves a cached browser state that looks valid but is not.
    * When the check fails, the parent (and its ancestors) is rebuilt and checked once more; a second failure marks the
@@ -207,7 +289,12 @@ export class SetupManager {
     }
   }
 
-  private async runReadyCheck(setup: SetupSpec, startFrom: SetupState, forScenarioId: string): Promise<void> {
+  private async runReadyCheck(
+    setup: SetupSpec,
+    startFrom: SetupState,
+    forScenarioId: string,
+    inCurrentContext?: boolean,
+  ): Promise<void> {
     await this.deps.runSteps({
       kind: "ready",
       setup,
@@ -215,6 +302,7 @@ export class SetupManager {
       attempt: 1,
       forScenarioId,
       startFrom,
+      inCurrentContext,
     });
   }
 
