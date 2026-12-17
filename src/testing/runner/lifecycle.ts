@@ -81,30 +81,14 @@ export function cleanStartProblem(
         `Scenario "${scenario.id}" clears the app's data partway through, which needs a build to reinstall on this iOS device. Upload the build for this device (a Simulator .zip, or an iPhone .ipa).`,
       );
     }
-    const startsClean = startsWithCleanApp(scenario) || scenario.session === "fresh" || scenario.session === "restore";
-    if (startsClean && !resetScenario) {
+    // Every mobile scenario starts from a clean app (independent model), so each one needs the reset scenario here.
+    if (!resetScenario) {
       problems.push(
         `Scenario "${scenario.id}" starts with a clean app, but there is no build to reinstall on this iOS device and the file has no reset scenario. Upload the build for this device (a Simulator .zip, or an iPhone .ipa), or add a reset scenario.`,
       );
     }
   }
   return problems.length ? problems.join(" ") : undefined;
-}
-
-/**
- * A mobile scenario drives a device, not a browser, so `ui.*` steps have nothing to act on (D3).
- * Returns a message when the scenario mixes them, otherwise undefined.
- */
-export function mobileScenarioProblem(scenario: ScenarioSpec): string | undefined {
-  if (scenario.type !== "mobile") return undefined;
-  for (const block of scenario.steps) {
-    for (const step of stepsFromBlock(block)) {
-      if (step.op.startsWith("ui.")) {
-        return `Scenario "${scenario.id}" is a mobile scenario but uses "${step.op}". ui.* steps are not allowed in a mobile scenario; use mobile.* steps`;
-      }
-    }
-  }
-  return undefined;
 }
 
 export async function ensureUiStarted(
