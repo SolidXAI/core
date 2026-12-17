@@ -7,7 +7,7 @@ import { createDefaultStepRegistry } from "../runtime/default-registry";
 import { SimpleResourceStore } from "../core/resource-store";
 import { RandomDataRegistry } from "../core/random-data";
 import { SpecRegistry } from "../core/spec-registry";
-import { TestingEngine } from "../core/testing-engine";
+import { TestingEngine, stepPathFor } from "../core/testing-engine";
 import { filterScenarios } from "./scenario-filter";
 import { MobileAdapter } from "../adapters/mobile/mobile-adapter";
 import {
@@ -203,8 +203,11 @@ export async function runIndependent(opts: RunnerOptions): Promise<void> {
   };
 
   /**
-   * MR6 seam: runs the steps of a mobile setup. `afterCleanStart` is true for the first setup of a chain, whose steps run
-   * straight after the clean start; MR6 wraps this call to report "the app was still signed in after a clean start".
+   * Runs the steps of a mobile setup. `afterCleanStart` is true for the first setup of a chain, whose steps run straight after
+   * the clean start. If its FIRST step fails there and its own ready check passes, the app evidently kept its state through the
+   * clean start (for example credentials in the iOS keychain), so the failure says so instead of the step's error (DM5). A
+   * setup with no ready check, or one whose ready check fails too, reports the step's own error. The thrown error is an
+   * ordinary setup failure: the SetupManager retries the chain once and then blocks, as for any other.
    */
   const runMobileSetupSteps = async (args: {
     kind: "setup" | "ready" | "teardown";
@@ -214,7 +217,29 @@ export async function runIndependent(opts: RunnerOptions): Promise<void> {
     ownerId: string;
     afterCleanStart: boolean;
   }): Promise<void> => {
-    await engine.runSteps(args.steps, args.ctx, args.kind, args.ownerId, `setup:${args.setup.id}`);
+    const owner = `setup:${args.setup.id}`;
+    try {
+      await engine.runSteps(args.steps, args.ctx, args.kind, args.ownerId, owner);
+    } catch (error) {
+      const ready = args.setup.ready;
+      if (!args.afterCleanStart || args.kind !== "setup" || !ready?.length || opts.signal?.aborted) throw error;
+      // Only the first step: a later failure says nothing about the app's state before the setup ran. The engine names the
+      // failing step in its message ("setup failed at <path>: ..."), and the first step's path is the one it computes for block 0.
+      const firstStepPath = stepPathFor(args.steps[0], 0, 0, "steps");
+      if (!String((error as any)?.message ?? error).startsWith(`setup failed at ${firstStepPath}`)) throw error;
+      let alreadyThere = false;
+      try {
+        await engine.runSteps(ready, args.ctx, "ready", args.ownerId, owner);
+        alreadyThere = true;
+      } catch {
+        // The ready check fails too: the app was not signed in, so the step's own error stands.
+      }
+      if (!alreadyThere) throw error;
+      const first = String((error as any)?.message ?? error).split("\n")[0];
+      throw new Error(
+        `the app was still signed in after a clean start. The first setup step failed (${first}), but the setup's ready check passes, so the app already had its state (for example data kept in the iOS keychain or on the device). Reset the app state (iPhone: use a reset scenario) so setups start from a signed-out app.`,
+      );
+    }
   };
 
   /**

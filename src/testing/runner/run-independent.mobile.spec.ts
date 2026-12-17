@@ -195,6 +195,86 @@ describe("runIndependent with mobile scenarios", () => {
     expect(scripts(driver).filter((s) => s === "mobile: clearApp")).toHaveLength(5);
   });
 
+  describe("a setup that fails right after a clean start (DM5)", () => {
+    const failingFirstStep = { steps: [tap("missing-button", { timeoutMs: 100 })] };
+
+    it("says the app was still signed in when the first step fails but the ready check passes", async () => {
+      const { driver } = device("auth-ready");
+      const { options } = mobileOptions(driver);
+      const reporter = new Events();
+      await expect(
+        runFromMetadata({
+          setups: [mobileSetup("auth", failingFirstStep)],
+          scenarios: [mobileScenario("c1", { restoreFrom: "auth" })],
+          mobile: options,
+          reporter,
+          failFast: false,
+        }),
+      ).rejects.toThrow("blocked");
+      const message = String((reporter.blocked[0].blockedBy as { error?: string }).error);
+      expect(message).toContain('Setup "auth" failed: the app was still signed in after a clean start');
+      expect(message).not.toContain("\n");
+      // An ordinary setup failure: retried once from a clean start, then the consumer is blocked.
+      expect(reporter.setupEnds.map((e) => [e.attempt, e.ok])).toEqual([[1, false], [2, false]]);
+      expect(scripts(driver).filter((s) => s === "mobile: clearApp")).toHaveLength(2);
+    });
+
+    it("keeps the step's own error when the ready check fails too", async () => {
+      const { driver } = device();
+      const { options } = mobileOptions(driver);
+      const reporter = new Events();
+      await expect(
+        runFromMetadata({
+          setups: [mobileSetup("auth", failingFirstStep)],
+          scenarios: [mobileScenario("c1", { restoreFrom: "auth" })],
+          mobile: options,
+          reporter,
+          failFast: false,
+        }),
+      ).rejects.toThrow("blocked");
+      const message = String((reporter.blocked[0].blockedBy as { error?: string }).error);
+      expect(message).toContain('Setup "auth" failed:');
+      expect(message).toContain("missing-button");
+      expect(message).not.toContain("still signed in");
+    });
+
+    it("does not apply to a later setup in the chain", async () => {
+      const { driver } = device("base-button", "auth-ready");
+      const { options } = mobileOptions(driver);
+      const reporter = new Events();
+      await expect(
+        runFromMetadata({
+          setups: [mobileSetup("base"), mobileSetup("auth", { from: "base", ...failingFirstStep })],
+          scenarios: [mobileScenario("c1", { restoreFrom: "auth" })],
+          mobile: options,
+          reporter,
+          failFast: false,
+        }),
+      ).rejects.toThrow("blocked");
+      const message = JSON.stringify(reporter.blocked);
+      expect(message).not.toContain("still signed in");
+      expect(message).toContain("missing-button");
+    });
+
+    it("does not apply when a later step of the first setup fails, even if the ready check passes", async () => {
+      const { driver } = device("auth-ready", "first-button");
+      const { options } = mobileOptions(driver);
+      const reporter = new Events();
+      await expect(
+        runFromMetadata({
+          setups: [mobileSetup("auth", { steps: [tap("first-button"), tap("missing-button", { timeoutMs: 100 })] })],
+          scenarios: [mobileScenario("c1", { restoreFrom: "auth" })],
+          mobile: options,
+          reporter,
+          failFast: false,
+        }),
+      ).rejects.toThrow("blocked");
+      const message = JSON.stringify(reporter.blocked);
+      expect(message).not.toContain("still signed in");
+      expect(message).toContain("missing-button");
+    });
+  });
+
   it("tears a setup chain down right after its consumer, children first", async () => {
     const { driver } = device("base-button", "auth-button", "auth-ready");
     const { options } = mobileOptions(driver);

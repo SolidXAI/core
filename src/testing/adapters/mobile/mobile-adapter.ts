@@ -395,6 +395,18 @@ export class MobileAdapter {
     if (!appPath) {
       throw new Error(CLEAR_DATA_NEEDS_BUILD);
     }
+    // iOS keeps an app's credentials in the keychain across a reinstall, so a simulator's keychain is reset first (DM5).
+    // A failure fails the clean start: continuing would leave the app signed in.
+    // An adapter attached to a driver someone else opened (authoring) has only a placeholder device id, so it cannot reset.
+    if (this.opts.simulator && !this.attached) {
+      const { udid } = this.opts;
+      if (!SIMULATOR_ID_RE.test(udid)) throw new Error(`Could not reset the simulator keychain: "${udid}" is not a simulator id.`);
+      try {
+        await (this.opts.runCommand ?? defaultRunCommand)("xcrun", ["simctl", "keychain", udid, "reset"]);
+      } catch (error: any) {
+        throw new Error(`Could not reset the simulator keychain for a clean start: ${String(error?.message ?? error).split("\n")[0]}`);
+      }
+    }
     try {
       await driver.execute("mobile: removeApp", { bundleId: this.opts.appPackage });
       await driver.execute("mobile: installApp", { app: appPath });

@@ -23,6 +23,7 @@ function setup(overrides: Partial<MobileAdapterOptions> = {}) {
   return { driver, adapter, runCommand };
 }
 const scripts = (driver: FakeDriver) => driver.callsTo("execute").map((call) => call.args[0]);
+const keychainReset = ["xcrun", ["simctl", "keychain", UDID, "reset"]];
 const grant = ["xcrun", ["simctl", "privacy", UDID, "grant", "all", "io.solidx.testhub.sample"]];
 
 describe("MobileAdapter on iOS", () => {
@@ -102,7 +103,7 @@ describe("MobileAdapter on iOS", () => {
       await adapter.start();
       await adapter.launch({ clearData: true });
       expect(runCommand).toHaveBeenCalledWith(...grant);
-      expect(runCommand).toHaveBeenCalledTimes(1);
+      expect(runCommand).toHaveBeenCalledTimes(2); // the keychain reset, then the grant
       // The grant happens between the install and the activation: the calls it follows are all before activateApp.
       expect(scripts(driver).indexOf("mobile: installApp")).toBeLessThan(scripts(driver).indexOf("mobile: activateApp"));
     });
@@ -114,14 +115,41 @@ describe("MobileAdapter on iOS", () => {
       await adapter.launch();
       expect(runCommand).toHaveBeenCalledTimes(1);
       await adapter.launch({ clearData: true });
-      expect(runCommand).toHaveBeenCalledTimes(2);
+      expect(runCommand).toHaveBeenCalledTimes(3); // keychain reset and grant
     });
 
     it("grantPermissions: false leaves the prompt alone", async () => {
       const { adapter, runCommand } = setup();
       await adapter.start();
       await adapter.launch({ clearData: true, grantPermissions: false });
-      expect(runCommand).not.toHaveBeenCalled();
+      expect(runCommand.mock.calls).toEqual([keychainReset]); // only the keychain reset
+    });
+
+    it("a simulator clean start resets the keychain before removing and installing the app (DM5)", async () => {
+      const order: string[] = [];
+      const runCommand = jest.fn(async (_f: string, args: string[]) => { order.push(`cmd:${args[1]}`); });
+      const { adapter, driver } = setup({ runCommand });
+      const execute = driver.execute.bind(driver);
+      driver.execute = async (script: string, ...rest: any[]) => { order.push(script); return execute(script, ...rest); };
+      await adapter.start();
+      await adapter.launch({ clearData: true });
+      expect(runCommand).toHaveBeenNthCalledWith(1, ...keychainReset);
+      expect(order.slice(0, 4)).toEqual(["mobile: terminateApp", "cmd:keychain", "mobile: removeApp", "mobile: installApp"]);
+    });
+
+    it("a launch that keeps the data does not reset the keychain", async () => {
+      const { adapter, runCommand } = setup();
+      await adapter.start();
+      await adapter.launch();
+      expect(runCommand.mock.calls).toEqual([grant]);
+    });
+
+    it("fails the clean start with a clear error when the keychain reset fails, and does not reinstall", async () => {
+      const runCommand = jest.fn(async () => { throw new Error("keychain boom\nmore"); });
+      const { adapter, driver } = setup({ runCommand });
+      await adapter.start();
+      await expect(adapter.launch({ clearData: true })).rejects.toThrow("Could not reset the simulator keychain for a clean start: keychain boom");
+      expect(scripts(driver)).not.toContain("mobile: removeApp");
     });
 
     it("does not touch simctl for a device that is not a simulator", async () => {
@@ -187,6 +215,18 @@ describe("MobileAdapter on iOS", () => {
       expect(driver.callsTo("execute")[0].args).toEqual(["mobile: terminateApp", { appId: "com.acme.app" }]);
       expect(scripts(driver)).toContain("mobile: clearApp");
     });
+
+    it("never resets a keychain", async () => {
+      const driver = new FakeDriver();
+      const runCommand = jest.fn(async () => undefined);
+      const adapter = new MobileAdapter({
+        appiumUrl: "http://localhost:4723", udid: "emulator-5554", appSource: "installed",
+        appPackage: "com.acme.app", appActivity: ".Main", driverFactory: async () => driver, runCommand,
+      });
+      await adapter.start();
+      await adapter.launch({ clearData: true });
+      expect(runCommand).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -224,6 +264,13 @@ describe("MobileAdapter on a real iPhone", () => {
     const scripts = driver.callsTo("execute").map((call) => call.args[0]);
     expect(scripts).toContain("mobile: removeApp");
     expect(driver.callsTo("execute").find((call) => call.args[0] === "mobile: installApp")?.args[1]).toEqual({ app: "/builds/MyApp.ipa" });
+  });
+
+  it("a physical iPhone's clean start never touches simctl or the keychain", async () => {
+    const { adapter, runCommand } = setup({ ...phoneOptions, appPath: "/builds/MyApp.ipa" });
+    await adapter.start();
+    await adapter.launch({ clearData: true });
+    expect(runCommand).not.toHaveBeenCalled();
   });
 
   it("a launch without clearData starts the installed app and never runs simctl", async () => {
