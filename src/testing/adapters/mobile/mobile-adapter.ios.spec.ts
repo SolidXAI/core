@@ -1,4 +1,4 @@
-import { FakeDriver } from "./fake-driver";
+import { FakeClock, FakeDriver } from "./fake-driver";
 import { MobileAdapter } from "./mobile-adapter";
 import type { MobileAdapterOptions } from "./mobile.types";
 
@@ -96,6 +96,28 @@ describe("MobileAdapter on iOS", () => {
       await expect(adapter.launch({ clearData: true })).rejects.toThrow(
         "Could not reinstall io.solidx.testhub.sample to clear its data: mobile: installApp failed",
       );
+    });
+
+    it("activates again when the phone has not registered the app it just installed", async () => {
+      const { adapter, driver } = setup({ clock: new FakeClock() });
+      await adapter.start();
+      driver.failFirst.set("mobile: activateApp", { times: 2, message: 'FBSOpenApplicationServiceErrorDomain: Application "io.solidx.testhub.sample" is unknown to FrontBoard.' });
+      await adapter.launch({ clearData: true });
+      expect(scripts(driver).filter((script) => script === "mobile: activateApp")).toHaveLength(3);
+      expect(scripts(driver).filter((script) => script === "mobile: installApp")).toHaveLength(1);
+    });
+
+    it("gives up on an app the phone never registers, and does not hide other activation errors", async () => {
+      const never = setup({ clock: new FakeClock() });
+      await never.adapter.start();
+      never.driver.failFirst.set("mobile: activateApp", { times: 99, message: "is unknown to FrontBoard" });
+      await expect(never.adapter.launch({ clearData: true })).rejects.toThrow("unknown to FrontBoard");
+      expect(scripts(never.driver).filter((script) => script === "mobile: activateApp")).toHaveLength(5);
+      const other = setup({ clock: new FakeClock() });
+      await other.adapter.start();
+      other.driver.failFirst.set("mobile: activateApp", { times: 1, message: "device is locked" });
+      await expect(other.adapter.launch({ clearData: true })).rejects.toThrow("device is locked");
+      expect(scripts(other.driver).filter((script) => script === "mobile: activateApp")).toHaveLength(1);
     });
 
     it("grants permissions after the install and before the app starts", async () => {

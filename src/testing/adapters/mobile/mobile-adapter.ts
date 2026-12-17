@@ -44,6 +44,8 @@ function defaultRunCommand(file: string, args: string[]): Promise<void> {
 }
 
 const ELEMENT_POLL_MS = 500;
+const ACTIVATE_AFTER_INSTALL_ATTEMPTS = 5;
+const ACTIVATE_AFTER_INSTALL_WAIT_MS = 2000;
 
 const realClock: MobileClock = {
   now: () => Date.now(),
@@ -346,7 +348,8 @@ export class MobileAdapter {
       await this.grantPermissions();
     }
     this.launchedOnce = true;
-    await driver.execute("mobile: activateApp", idArg);
+    if (opts.clearData && this.ios) await this.activateAfterInstall(idArg);
+    else await driver.execute("mobile: activateApp", idArg);
 
     // Android gives a starting app about ten seconds to attach and kills it otherwise, which is likely on a device that
     // has only just booted or is short of memory. The app then reads "not running", so start it again a few times.
@@ -381,6 +384,24 @@ export class MobileAdapter {
           ? " The app was started but stopped again; the device may be overloaded. See the device log."
           : "";
       throw new Error(`${error?.message ?? error}${detail ? ` (${detail})` : ""}.${hint}`);
+    }
+  }
+
+  /**
+   * Right after an install, an iPhone can still answer "unknown to FrontBoard" for the app it just installed: its home screen has
+   * not registered it yet. That clears within a few seconds, so activating again is enough. Any other failure is thrown at once.
+   */
+  private async activateAfterInstall(idArg: Record<string, string>): Promise<void> {
+    const driver = this.getDriver();
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await driver.execute("mobile: activateApp", idArg);
+        return;
+      } catch (error: any) {
+        const unregistered = /unknown to FrontBoard|FBSOpenApplication/i.test(String(error?.message ?? error));
+        if (!unregistered || attempt >= ACTIVATE_AFTER_INSTALL_ATTEMPTS) throw error;
+        await this.clock.sleep(ACTIVATE_AFTER_INSTALL_WAIT_MS);
+      }
     }
   }
 
