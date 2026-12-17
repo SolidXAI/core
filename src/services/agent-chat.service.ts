@@ -15,11 +15,13 @@ export class AgentChatService {
     ) {}
 
     async createToken(body: AgentChatTokenDto, user: ActiveUserData) {
-        const hub = body.runtime !== 'solidx';
-        if (hub && body.agentId === undefined && !body.agentName?.trim()) {
+        if (body.runtime !== undefined && body.runtime !== 'agentHub') throw new BadRequestException('Only AgentHub is supported');
+        if (body.agentId === undefined && !body.agentName?.trim()) {
             throw new BadRequestException('Provide agentId or agentName');
         }
-        const configured = this.settings.getConfigValue<string>(hub ? 'solidxAgentHubBackendUrl' : 'solidxAgentBackendUrl');
+        const enabled = this.settings.getConfigValue<boolean | string>('solidxAgentHubEnabled');
+        if (enabled !== true && enabled !== 'true') throw new ServiceUnavailableException('AgentHub integration is disabled');
+        const configured = this.settings.getConfigValue<string>('solidxAgentHubBackendUrl');
         let base: URL;
         try {
             base = new URL(configured);
@@ -30,7 +32,7 @@ export class AgentChatService {
         const apiKey = await this.apiKeys.getDefaultKey(user.sub);
         try {
             const { data } = await this.http.axiosRef.post(
-                `${base.toString().replace(/\/+$/, '')}/api/agent/api-keys/${hub ? 'embedded/me' : 'me'}`,
+                `${base.toString().replace(/\/+$/, '')}/api/agent/api-keys/embedded/me`,
                 { apiKey, ...(body.agentId !== undefined ? { agentId: body.agentId } : {}),
                     ...(body.agentName ? { agentName: body.agentName } : {}) },
                 { timeout: 20000, maxRedirects: 0 },

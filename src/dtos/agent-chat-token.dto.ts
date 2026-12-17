@@ -15,8 +15,9 @@ export class AgentChatTokenDto {
     @MaxLength(512)
     agentName?: string;
 
-    @ApiPropertyOptional({ enum: ['agentHub', 'solidx'], default: 'agentHub' })
+    /** Compatibility discriminator; AgentHub is the sole live backend. */
+    @ApiPropertyOptional({ enum: ['agentHub'], default: 'agentHub' })
     @IsOptional()
-    @IsIn(['agentHub', 'solidx'])
-    runtime?: 'agentHub' | 'solidx';
+    @IsIn(['agentHub'])
+    runtime?: 'agentHub';
 }

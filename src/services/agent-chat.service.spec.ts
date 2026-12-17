@@ -12,7 +12,7 @@ const token = { agentToken: 'agent-token', wsUrl: 'wss://worker.example/ws/agent
 describe('host agent token exchange', () => {
     function setup(url = 'https://hub.example/') {
         const keys = { getDefaultKey: jest.fn(async () => 'private-api-key') };
-        const settings = { getConfigValue: jest.fn(() => url) };
+        const settings = { getConfigValue: jest.fn((key: string): string | boolean => key === 'solidxAgentHubEnabled' ? true : url) };
         const post = jest.fn().mockResolvedValue({ data: { ...token, apiKey: 'must-not-be-relayed', user: { password: 'private' } } });
         const service = new AgentChatService(keys as any, settings as any, { axiosRef: { post } } as any);
         return { keys, settings, post, service };
@@ -27,11 +27,20 @@ describe('host agent token exchange', () => {
             { apiKey: 'private-api-key', agentName: 'testhub' }, { timeout: 20000, maxRedirects: 0 });
     });
 
-    it('supports the native runtime using its separately configured URL', async () => {
-        const { service, post, settings } = setup('https://native.example');
-        await service.createToken({ runtime: 'solidx' }, user);
-        expect(settings.getConfigValue).toHaveBeenCalledWith('solidxAgentBackendUrl');
-        expect(post.mock.calls[0][0]).toBe('https://native.example/api/agent/api-keys/me');
+    it('rejects the retired runtime before retrieving credentials or contacting a backend', async () => {
+        const { service, post, keys } = setup();
+        await expect(service.createToken({ runtime: 'solidx', agentName: 'solidx-native' } as any, user))
+            .rejects.toBeInstanceOf(BadRequestException);
+        expect(keys.getDefaultKey).not.toHaveBeenCalled();
+        expect(post).not.toHaveBeenCalled();
+    });
+
+    it('honors integration enablement independently of launcher visibility', async () => {
+        const { service, post, keys, settings } = setup();
+        settings.getConfigValue.mockImplementation((key: string) => key === 'solidxAgentHubEnabled' ? false : 'https://hub.example');
+        await expect(service.createToken({ agentName: 'solidx-native' }, user)).rejects.toBeInstanceOf(ServiceUnavailableException);
+        expect(keys.getDefaultKey).not.toHaveBeenCalled();
+        expect(post).not.toHaveBeenCalled();
     });
 
     it('rejects missing agent references, invalid configuration and unavailable defaults before contacting the runtime', async () => {
