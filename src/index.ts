@@ -622,3 +622,5 @@ export type { RunVideoTimeline } from './testing/adapters/ui/run-video'
 // Lets Test Hub watch a run: it registers a sink for a run id before the job starts and the browser streams frames into it.
 export { registerRunFrameSink, releaseRunFrameSink, getRunFrameSink } from './testing/runner/run-live-frames';
 export type { RunLiveFrame, RunFrameSink } from './testing/runner/run-live-frames';
+
+export { EncryptUserApiKeys1797465600000 } from './migrations/1797465600000-encrypt-user-api-keys';

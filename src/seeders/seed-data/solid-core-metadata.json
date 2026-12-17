@@ -2793,6 +2793,29 @@
             "isSystem": true
           },
           {
+            "name": "encryptedKey",
+            "displayName": "Encrypted Key",
+            "type": "longText",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": true,
+            "encrypt": false,
+            "isSystem": true
+          },
+          {
+            "name": "isDefault",
+            "displayName": "Default Key",
+            "type": "boolean",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "defaultValue": "false",
+            "isSystem": true
+          },
+          {
             "name": "maskedKey",
             "displayName": "Masked Key",
             "type": "shortText",
@@ -13258,6 +13281,7 @@
         "AuthenticationController.changePassword",
         "AuthenticationController.logout",
         "AuthenticationController.me",
+        "AgentChatController.createToken",
         "ModelMetadataController.navigation",
         "FieldMetadataController.getSelectionDynamicValues",
         "FieldMetadataController.getSelectionDynamicValue",
