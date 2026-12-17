@@ -257,11 +257,6 @@ export async function runIndependent(opts: RunnerOptions): Promise<void> {
   }: Parameters<SetupManagerDeps["runSteps"]>[0]): ReturnType<SetupManagerDeps["runSteps"]> => {
     const ownerId = kind === "ready" ? forScenarioId : `setup:${setup.id}`;
     const startsChain = kind === "setup" && startFrom === undefined;
-    if (startsChain) {
-      chainAttempts.set(forScenarioId, attempt);
-      await cleanStart(scenarioById.get(forScenarioId) ?? { id: forScenarioId, type: "mobile", steps: [] });
-    }
-    await ensureMobileStarted(ctxBase, mobileStarted);
     const store = new SimpleResourceStore();
     for (const [name, value] of Object.entries(startFrom?.exports ?? {})) store.set(name, value);
     const ctx: TestContext = {
@@ -273,13 +268,21 @@ export async function runIndependent(opts: RunnerOptions): Promise<void> {
       params: {},
     };
     try {
+      // Inside the try: a failing clean start (or device start) of the root setup also attaches the device log.
+      if (startsChain) {
+        chainAttempts.set(forScenarioId, attempt);
+        await cleanStart(scenarioById.get(forScenarioId) ?? { id: forScenarioId, type: "mobile", steps: [] });
+      }
+      await ensureMobileStarted(ctxBase, mobileStarted);
       await runMobileSetupSteps({ kind, setup, steps, ctx, ownerId, afterCleanStart: startsChain });
     } catch (error) {
-      // Device log and a screenshot of the failing screen go out before the caller reports the attempt's end.
-      if (mobile?.isStarted() && reporter.attach) {
+      // Device log and a screenshot of the failing screen go out before the caller reports the attempt's end. They are
+      // filed under the setup (`setup:<id>`, also for its ready check, whose steps report under the consumer), so they
+      // travel with that setup attempt's setup.end, whether the consumer then retries or is blocked.
+      if (!opts.signal?.aborted && mobile?.isStarted() && reporter.attach) {
         try {
           for (const a of await mobile.collectFailureArtifacts()) {
-            reporter.attach({ scenarioId: ownerId, name: a.name, contentType: a.contentType, data: a.data });
+            reporter.attach({ scenarioId: `setup:${setup.id}`, name: a.name, contentType: a.contentType, data: a.data });
           }
         } catch {
           // Best-effort, like the scenario artifacts.
@@ -350,6 +353,7 @@ export async function runIndependent(opts: RunnerOptions): Promise<void> {
     applicationKey: opts.applicationKey ?? "local",
     runSteps,
     reporter,
+    isCanceled: () => opts.signal?.aborted === true,
   });
 
   const blockScenario = (scenario: ScenarioSpec, blockedBy: BlockedBy) => {

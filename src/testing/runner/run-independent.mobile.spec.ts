@@ -5,11 +5,26 @@ import { FakeClock, FakeDriver, FakeElement } from "../adapters/mobile/fake-driv
 import type { MobileAdapterOptions } from "../adapters/mobile/mobile.types";
 import type { ScenarioSpec, SetupSpec } from "../contracts/testing-metadata.types";
 import { RecordingReporter } from "./recording-reporter";
+import { orderForRun } from "./run-order";
 import { runFromMetadata } from "./run-from-metadata";
 
 /** One ordered log of what the run did, to assert on sequences. */
 class Events extends RecordingReporter {
   readonly log: string[] = [];
+  started?: { order?: string; shuffleSeed?: string; scenarioIds: string[] };
+  setupStarts: Array<{ setupId: string; attempt: number; forScenarioId: string }> = [];
+  setupEndsFull: Array<{ setupId: string; attempt: number; ok: boolean; reused: boolean; forScenarioId: string; durationMs: number }> = [];
+  teardownEndsFull: Array<{ setupId: string; ok: boolean }> = [];
+  onRunStart(args: { order?: string; shuffleSeed?: string; scenarioIds: string[] }) {
+    this.started = args;
+  }
+  onSetupStart(args: { setupId: string; attempt: number; forScenarioId: string }) {
+    this.setupStarts.push(args);
+  }
+  onSetupEnd(args: any) {
+    super.onSetupEnd(args);
+    this.setupEndsFull.push(args);
+  }
   onScenarioStart(scenario?: ScenarioSpec) {
     this.log.push(`start:${scenario?.id}`);
   }
@@ -19,6 +34,7 @@ class Events extends RecordingReporter {
   }
   onTeardownEnd(args: { setupId: string; ok: boolean }) {
     super.onTeardownEnd(args);
+    this.teardownEndsFull.push(args);
     this.log.push(`teardown-end:${args.setupId}`);
   }
 }
@@ -164,7 +180,7 @@ describe("runIndependent with mobile scenarios", () => {
 
     expect(clears).toBe(2);
     expect(clicks(elements["auth-button"])).toBe(2);
-    expect(reporter.setupEnds.map((e) => [e.attempt, e.ok])).toEqual([[1, true], [2, true]]);
+    expect(reporter.setupEnds.map((e) => [e.attempt, e.ok])).toEqual([[1, false], [2, true]]);
     expect(reporter.log.filter((l) => l.startsWith("ready:"))).toEqual([
       "ready:consumer:mobile.expectVisible:FAILED",
       "ready:consumer:mobile.expectVisible",
@@ -361,6 +377,156 @@ describe("runIndependent with mobile scenarios", () => {
     ).rejects.toThrow("No element matches");
     expect(failing.runEnd).toMatchObject({ ok: false, failed: 1 });
     expect(failing.runArtifacts.map((a) => a.name)).toEqual(["run.mp4"]);
+  });
+
+  describe("order and shuffle (MR5)", () => {
+    const ids = ["m1", "m2", "m3", "m4", "m5", "m6"];
+    const startsOf = (reporter: Events) => reporter.log.filter((l) => l.startsWith("start:")).map((l) => l.slice(6));
+    const six = () => ids.map((id) => mobileScenario(id, { restoreFrom: "auth" }));
+    const SEED = "mobile-seed";
+
+    it("runs a mobile file in file order by default and with order: file", async () => {
+      for (const extra of [{}, { order: "file" as const }]) {
+        const { driver } = device("auth-button", "auth-ready");
+        const reporter = new Events();
+        await runFromMetadata({ setups: [mobileSetup("auth")], scenarios: six(), mobile: mobileOptions(driver).options, reporter, ...extra });
+        expect(startsOf(reporter)).toEqual(ids);
+      }
+    });
+
+    it("shuffles a mobile file with the seed, the same way every time, and rebuilds the chain for each consumer", async () => {
+      const expected = orderForRun(six(), { order: "shuffle", shuffleSeed: SEED }).ordered.map((s) => s.id);
+      expect(expected).not.toEqual(ids);
+      const runs: string[][] = [];
+      for (let i = 0; i < 2; i++) {
+        const { driver, elements } = device("auth-button", "auth-ready");
+        const reporter = new Events();
+        await runFromMetadata({ setups: [mobileSetup("auth")], scenarios: six(), mobile: mobileOptions(driver).options, reporter, order: "shuffle", shuffleSeed: SEED });
+        runs.push(startsOf(reporter));
+        expect(reporter.started).toMatchObject({ order: "shuffle", shuffleSeed: SEED, scenarioIds: expected });
+        // Whatever the order, each consumer got a clean start and the whole chain.
+        expect(clicks(elements["auth-button"])).toBe(6);
+        expect(scripts(driver).filter((s) => s === "mobile: clearApp")).toHaveLength(6);
+        expect(reporter.setupEnds.map((e) => [e.setupId, e.ok, e.attempt])).toEqual(ids.map(() => ["auth", true, 1]));
+      }
+      expect(runs).toEqual([expected, expected]);
+    });
+
+    it("keeps dependsOn a skip rule: a failed dependency blocks its dependent, which is never pulled in on its own", async () => {
+      const { driver } = device();
+      const reporter = new Events();
+      const scenarios = [
+        mobileScenario("gate", { steps: [{ op: "mobile.tap", with: loc("Missing", { timeoutMs: 100 }) }] }),
+        mobileScenario("child", { dependsOn: ["gate"] }),
+        mobileScenario("other"),
+      ];
+      await expect(
+        runFromMetadata({ scenarios, mobile: mobileOptions(driver).options, reporter, failFast: false }),
+      ).rejects.toThrow();
+      expect(startsOf(reporter)).toEqual(["gate", "other"]);
+      expect(reporter.blocked).toEqual([{ id: "child", blockedBy: { kind: "gate", id: "gate" } }]);
+      expect(reporter.runEnd).toMatchObject({ total: 3, passed: 1, failed: 1, blocked: 1 });
+    });
+
+    it("moves a gate ahead of its dependent in a shuffle, and does not run a dependent whose gate is outside the run", async () => {
+      // Whatever the shuffle does, only gatesFirst moves things: the gate runs before the child, and the child still runs
+      // when the gate is not selected.
+      for (const seed of ["a", "b", "c", "d", "e"]) {
+        const { driver } = device();
+        const reporter = new Events();
+        await runFromMetadata({
+          scenarios: [mobileScenario("child", { dependsOn: ["gate"] }), mobileScenario("x"), mobileScenario("gate"), mobileScenario("y")],
+          mobile: mobileOptions(driver).options,
+          reporter,
+          order: "shuffle",
+          shuffleSeed: seed,
+        });
+        const order = startsOf(reporter);
+        expect(order.indexOf("gate")).toBeLessThan(order.indexOf("child"));
+        expect([...order].sort()).toEqual(["child", "gate", "x", "y"]);
+      }
+      const { driver } = device();
+      const reporter = new Events();
+      await runFromMetadata({
+        scenarios: [mobileScenario("child", { dependsOn: ["gate"] }), mobileScenario("gate")],
+        scenarioIds: ["child"],
+        mobile: mobileOptions(driver).options,
+        reporter,
+      });
+      expect(startsOf(reporter)).toEqual(["child"]);
+    });
+
+    it("runs a mixed file: a non-mobile scenario takes no device session, and the mobile ones still clean-start", async () => {
+      const { driver, elements } = device("auth-button", "auth-ready");
+      const reporter = new Events();
+      const api: ScenarioSpec = { id: "api-one", type: "api", steps: [{ given: log("hello") }] } as ScenarioSpec;
+      await runFromMetadata({
+        setups: [mobileSetup("auth")],
+        scenarios: [mobileScenario("m1", { restoreFrom: "auth" }), api, mobileScenario("m2", { restoreFrom: "auth" })],
+        mobile: mobileOptions(driver).options,
+        reporter,
+        order: "shuffle",
+        shuffleSeed: "mix",
+      });
+      expect([...startsOf(reporter)].sort()).toEqual(["api-one", "m1", "m2"]);
+      expect(clicks(elements["auth-button"])).toBe(2);
+      expect(reporter.runEnd).toMatchObject({ ok: true, total: 3, passed: 3 });
+      expect(driver.callsTo("deleteSession")).toHaveLength(1);
+    });
+  });
+
+  describe("setup events and artifacts for a failing mobile setup (MR5)", () => {
+    it("reports a failed ready check as a failed setup attempt, with the device log filed under the setup", async () => {
+      const { driver } = device("auth-button"); // auth-ready never shows
+      driver.getLogs = async () => [{ level: "ALL", message: "10-09 09:49:37.434   363  3815 E AndroidRuntime: boom" }];
+      const { options } = mobileOptions(driver);
+      const reporter = new Events();
+      await expect(
+        runFromMetadata({ setups: [mobileSetup("auth")], scenarios: [mobileScenario("c1", { restoreFrom: "auth" })], mobile: options, reporter, failFast: false }),
+      ).rejects.toThrow("blocked");
+
+      expect(reporter.setupEnds.map((e) => [e.setupId, e.attempt, e.ok])).toEqual([["auth", 1, false], ["auth", 2, false]]);
+      expect((reporter.blocked[0].blockedBy as { error?: string }).error).toContain('Setup "auth" is not ready:');
+      // The log goes to the setup's row, not to the consumer (whose scenario never started).
+      expect(reporter.attachments.filter((a) => a.name === "console.json").map((a) => a.scenarioId)).toEqual(["setup:auth", "setup:auth"]);
+      // The run video is kept because the run failed, so Test Hub can show it for the blocked scenario.
+      expect(reporter.runArtifacts.map((a) => a.name)).toEqual(["run.mp4"]);
+    });
+
+    it("attaches the device log when the clean start of the root setup fails", async () => {
+      const { driver } = device("auth-button", "auth-ready");
+      driver.getLogs = async () => [{ level: "ALL", message: "10-09 09:49:37.434   363  3815 E AndroidRuntime: boom" }];
+      const execute = driver.execute.bind(driver);
+      driver.execute = async (script: string, ...rest: any[]) => {
+        if (script === "mobile: clearApp") throw new Error("device offline");
+        return execute(script, ...rest);
+      };
+      const { options } = mobileOptions(driver);
+      const reporter = new Events();
+      await expect(
+        runFromMetadata({ setups: [mobileSetup("auth")], scenarios: [mobileScenario("c1", { restoreFrom: "auth" })], mobile: options, reporter, failFast: false }),
+      ).rejects.toThrow("blocked");
+      expect(reporter.setupEnds.map((e) => [e.attempt, e.ok])).toEqual([[1, false], [2, false]]);
+      expect(reporter.attachments.some((a) => a.scenarioId === "setup:auth" && a.name === "console.json")).toBe(true);
+    });
+
+    it("reports setup start, end and teardown with a forScenarioId for every consumer", async () => {
+      const { driver } = device("auth-button", "auth-ready");
+      const reporter = new Events();
+      await runFromMetadata({
+        setups: [mobileSetup("auth", { teardown: [log("undo")] })],
+        scenarios: [mobileScenario("one", { restoreFrom: "auth" }), mobileScenario("two", { restoreFrom: "auth" })],
+        mobile: mobileOptions(driver).options,
+        reporter,
+      });
+      expect(reporter.setupStarts.map((a) => [a.setupId, a.attempt, a.forScenarioId])).toEqual([["auth", 1, "one"], ["auth", 1, "two"]]);
+      expect(reporter.setupEndsFull.map((a) => [a.setupId, a.attempt, a.ok, a.reused, a.forScenarioId])).toEqual([
+        ["auth", 1, true, false, "one"],
+        ["auth", 1, true, false, "two"],
+      ]);
+      expect(reporter.setupEndsFull.every((a) => typeof a.durationMs === "number")).toBe(true);
+      expect(reporter.teardownEndsFull.map((a) => [a.setupId, a.ok])).toEqual([["auth", true], ["auth", true]]);
+    });
   });
 
   describe("on an iPhone with no build to reinstall", () => {

@@ -218,4 +218,102 @@ describe("LifecycleWebhookReporter", () => {
     });
     expect(sent.find((e) => e.event === "run.end")!.data).toMatchObject({ ok: false });
   });
+
+  describe("mobile setups", () => {
+    const mobileScenario = (id: string): ScenarioSpec => ({ id, type: "mobile", steps: [] });
+    const start = (r: LifecycleWebhookReporter, ids: string[]) =>
+      r.onRunStart({
+        total: ids.length,
+        startedAt: new Date().toISOString(),
+        scenarioIds: ids,
+        setups: [{ id: "base", name: "Base" }, { id: "auth", name: "Auth" }],
+      });
+    const step = (scenarioId: string, op: string, extra: Record<string, unknown> = {}) => ({
+      scenarioId,
+      phase: "when" as const,
+      step: { op },
+      ok: true,
+      durationMs: 1,
+      ...extra,
+    });
+
+    it("sends a setup row per setup with its steps, then the scenario with its ready steps, then the teardown", async () => {
+      const sent = await capture((r) => {
+        start(r, ["c1"]);
+        r.onSetupStart({ setupId: "base", attempt: 1, forScenarioId: "c1" });
+        r.onStepEnd(step("setup:base", "mobile.tap", { setup: "setup", stepPath: "steps[0].and" }));
+        r.onSetupEnd({ setupId: "base", attempt: 1, forScenarioId: "c1", ok: true, durationMs: 5, reused: false });
+        r.onSetupStart({ setupId: "auth", attempt: 1, forScenarioId: "c1" });
+        r.onStepEnd(step("setup:auth", "mobile.tap", { setup: "setup" }));
+        r.onStepEnd(step("setup:auth", "mobile.type", { setup: "setup", ok: true }));
+        // The ready check reports under the consumer, before the scenario starts; the setup row ends after it.
+        r.onStepEnd(step("c1", "mobile.expectVisible", { setup: "ready" }));
+        r.onSetupEnd({ setupId: "auth", attempt: 1, forScenarioId: "c1", ok: true, durationMs: 9, reused: false });
+        r.onScenarioSetup("c1", { id: "auth", reused: false, durationMs: 14, readyCheck: "passed" });
+        r.onScenarioStart(mobileScenario("c1"));
+        r.onStepEnd(step("c1", "mobile.tap"));
+        r.onScenarioEnd(mobileScenario("c1"), { ok: true, durationMs: 3 });
+        r.onStepEnd(step("setup:auth", "util.log", { setup: "teardown" }));
+        r.onTeardownEnd({ setupId: "auth", ok: true, durationMs: 2 });
+        r.onTeardownEnd({ setupId: "base", ok: false, durationMs: 4, error: new Error("undo failed") });
+      });
+      expect(sent.map((e) => e.event)).toEqual([
+        "run.start", "setup.start", "setup.end", "setup.start", "setup.end", "scenario.start", "scenario.end", "teardown.end", "teardown.end", "run.end",
+      ]);
+      const ends = sent.filter((e) => e.event === "setup.end").map((e) => e.data as any);
+      expect(ends[0]).toMatchObject({ setupId: "base", name: "Base", attempt: 1, ok: true, reused: false, durationMs: 5, forScenarioId: "c1", artifacts: [] });
+      expect(ends[0].steps.map((x: any) => x.operation)).toEqual(["mobile.tap"]);
+      expect(ends[1].steps.map((x: any) => x.operation)).toEqual(["mobile.tap", "mobile.type"]);
+      const scenarioEnd = sent.find((e) => e.event === "scenario.end")!.data as any;
+      expect(scenarioEnd.steps.map((x: any) => [x.operation, x.setup])).toEqual([["mobile.expectVisible", "ready"], ["mobile.tap", undefined]]);
+      expect(scenarioEnd.setup).toMatchObject({ id: "auth", readyCheck: "passed" });
+      const teardowns = sent.filter((e) => e.event === "teardown.end").map((e) => e.data as any);
+      expect(teardowns[0]).toMatchObject({ setupId: "auth", ok: true });
+      expect(teardowns[1]).toMatchObject({ setupId: "base", ok: false, error: expect.stringContaining("undo failed") });
+    });
+
+    it("carries the device log of a failed setup attempt on its setup.end, and blocks the consumer with the setup's error", async () => {
+      const log = JSON.stringify([{ type: "error", text: "boom" }]);
+      const sent = await capture((r) => {
+        start(r, ["c1"]);
+        for (const attempt of [1, 2]) {
+          r.onSetupStart({ setupId: "auth", attempt, forScenarioId: "c1" });
+          r.onStepEnd(step("setup:auth", "mobile.tap", { setup: "setup", ok: false, error: new Error("no element") }));
+          r.attach({ scenarioId: "setup:auth", name: "console.json", contentType: "application/json", data: log });
+          r.onSetupEnd({ setupId: "auth", attempt, forScenarioId: "c1", ok: false, durationMs: 7, error: "no element", reused: false });
+        }
+        r.onScenarioBlocked(mobileScenario("c1"), { kind: "setup", id: "auth", error: 'Setup "auth" failed: no element' });
+        r.attachRunArtifact({ name: "run.mp4", contentType: "video/mp4", data: Buffer.from("v") });
+      });
+      const ends = sent.filter((e) => e.event === "setup.end").map((e) => e.data as any);
+      expect(ends.map((e) => [e.attempt, e.ok, e.error])).toEqual([[1, false, "no element"], [2, false, "no element"]]);
+      for (const e of ends) {
+        expect(e.steps).toHaveLength(1);
+        expect(e.artifacts).toEqual([expect.objectContaining({ kind: "console", name: "console.json", inlineData: log })]);
+      }
+      const blocked = sent.find((e) => e.event === "scenario.end")!.data as any;
+      expect(blocked).toMatchObject({ status: "blocked", blockedBy: { kind: "setup", id: "auth", error: 'Setup "auth" failed: no element' }, artifacts: [] });
+      const runEnd = sent.find((e) => e.event === "run.end")!.data as any;
+      expect(runEnd).toMatchObject({ ok: false, blocked: 1 });
+      expect(runEnd.artifacts).toEqual([expect.objectContaining({ kind: "video", name: "run.mp4" })]);
+    });
+
+    it("keeps the ready steps of the still-signed-in probe in the setup's own step list, labelled ready", async () => {
+      const sent = await capture((r) => {
+        start(r, ["c1"]);
+        r.onSetupStart({ setupId: "auth", attempt: 1, forScenarioId: "c1" });
+        r.onStepEnd(step("setup:auth", "mobile.tap", { setup: "setup", ok: false, error: new Error("setup failed at steps[0].and") }));
+        r.onStepEnd(step("setup:auth", "mobile.expectVisible", { setup: "ready", stepPath: "ready[0].then" }));
+        r.onSetupEnd({ setupId: "auth", attempt: 1, forScenarioId: "c1", ok: false, durationMs: 7, error: "the app was still signed in", reused: false });
+        r.onScenarioBlocked(mobileScenario("c1"), { kind: "setup", id: "auth", error: "x" });
+      });
+      const end = sent.find((e) => e.event === "setup.end")!.data as any;
+      expect(end.steps.map((x: any) => [x.operation, x.setup, x.stepPath])).toEqual([
+        ["mobile.tap", "setup", undefined],
+        ["mobile.expectVisible", "ready", "ready[0].then"],
+      ]);
+      // Nothing leaked to the consumer
+      expect((sent.find((e) => e.event === "scenario.end")!.data as any).steps).toEqual([]);
+    });
+  });
 });

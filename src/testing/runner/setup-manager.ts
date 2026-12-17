@@ -1,5 +1,6 @@
 import type { SetupSpec, StepBlock } from "../contracts/testing-metadata.types";
 import type { Reporter } from "../reporter/reporter.types";
+import { RunCanceledError } from "./run-cancellation";
 import { setupChain, setupHash } from "./setup-graph";
 import type { SessionKey, SessionStore, SetupState } from "./session-store";
 
@@ -31,6 +32,8 @@ export interface SetupManagerDeps {
     inCurrentContext?: boolean;
   }) => Promise<{ state?: SetupState; resources: Record<string, unknown> }>;
   reporter: Reporter;
+  /** True once the run was canceled: the mobile (uncached) chain then stops at once, with no second attempt and no events. */
+  isCanceled?: () => boolean;
 }
 
 export interface AcquireResult {
@@ -45,6 +48,9 @@ export interface TeardownDue {
   setupId: string;
   state: SetupState;
 }
+
+/** A mobile ready check that failed (its message already reads `Setup "x" is not ready: ...`). */
+class ReadyFailedError extends Error {}
 
 const MAX_ATTEMPTS = 2;
 const ENVIRONMENT_KEY = "default";
@@ -192,15 +198,21 @@ export class SetupManager {
     const chain = setupChain(leaf.id, this.deps.setups).map((id) => this.requireSetup(id));
     let lastError: unknown;
     let failedSetup = leaf;
+    const canceled = (error?: unknown) => error instanceof RunCanceledError || this.deps.isCanceled?.() === true;
+    // The leaf's setup.end waits for its ready check, so a ready failure is visible as a failed attempt of the leaf.
+    const hasReady = (leaf.ready?.length ?? 0) > 0;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      if (canceled()) throw new RunCanceledError();
       const attemptStarted = Date.now();
       let state: SetupState | undefined;
       let current = leaf;
+      let currentStarted = attemptStarted;
       try {
         for (const setup of chain) {
           current = setup;
+          if (canceled()) throw new RunCanceledError();
           this.deps.reporter.onSetupStart?.({ setupId: setup.id, attempt, forScenarioId });
-          const stepStarted = Date.now();
+          const stepStarted = (currentStarted = Date.now());
           let result: Awaited<ReturnType<SetupManagerDeps["runSteps"]>>;
           try {
             result = await this.deps.runSteps({
@@ -212,6 +224,8 @@ export class SetupManager {
               startFrom: state,
             });
           } catch (error) {
+            // A canceled run reports nothing more.
+            if (canceled(error)) throw error;
             this.deps.reporter.onSetupEnd?.({
               setupId: setup.id,
               attempt,
@@ -223,14 +237,17 @@ export class SetupManager {
             });
             throw error;
           }
-          this.deps.reporter.onSetupEnd?.({
-            setupId: setup.id,
-            attempt,
-            ok: true,
-            durationMs: Date.now() - stepStarted,
-            reused: false,
-            forScenarioId,
-          });
+          if (canceled()) throw new RunCanceledError();
+          if (!(setup === leaf && hasReady)) {
+            this.deps.reporter.onSetupEnd?.({
+              setupId: setup.id,
+              attempt,
+              ok: true,
+              durationMs: Date.now() - stepStarted,
+              reused: false,
+              forScenarioId,
+            });
+          }
           const exports: Record<string, unknown> = { ...state?.exports };
           for (const name of setup.exports ?? []) {
             if (name in result.resources) exports[name] = result.resources[name];
@@ -248,15 +265,40 @@ export class SetupManager {
         }
         // The leaf's ready check, in the same app session the chain just built.
         current = leaf;
-        if ((leaf.ready?.length ?? 0) > 0 && state !== undefined) {
-          await this.runReadyCheck(leaf, state, forScenarioId, true);
+        if (hasReady && state !== undefined) {
+          try {
+            await this.runReadyCheck(leaf, state, forScenarioId, true, attempt);
+          } catch (error) {
+            if (canceled(error)) throw error;
+            const message = `Setup "${leaf.name}" is not ready: ${firstLine(messageOf(error))}`;
+            this.deps.reporter.onSetupEnd?.({
+              setupId: leaf.id,
+              attempt,
+              ok: false,
+              durationMs: Date.now() - currentStarted,
+              error: message,
+              reused: false,
+              forScenarioId,
+            });
+            throw new ReadyFailedError(message);
+          }
+          this.deps.reporter.onSetupEnd?.({
+            setupId: leaf.id,
+            attempt,
+            ok: true,
+            durationMs: Date.now() - currentStarted,
+            reused: false,
+            forScenarioId,
+          });
         }
         return { state: cloneState(state as SetupState), reused: false, durationMs: Date.now() - attemptStarted };
       } catch (error) {
+        if (canceled(error)) throw error instanceof RunCanceledError ? error : new RunCanceledError();
         lastError = error;
         failedSetup = current;
       }
     }
+    if (lastError instanceof ReadyFailedError) throw new SetupFailedError(leaf.id, lastError.message);
     throw new SetupFailedError(leaf.id, `Setup "${failedSetup.name}" failed: ${firstLine(messageOf(lastError))}`);
   }
 
@@ -294,12 +336,13 @@ export class SetupManager {
     startFrom: SetupState,
     forScenarioId: string,
     inCurrentContext?: boolean,
+    attempt = 1,
   ): Promise<void> {
     await this.deps.runSteps({
       kind: "ready",
       setup,
       steps: setup.ready ?? [],
-      attempt: 1,
+      attempt,
       forScenarioId,
       startFrom,
       inCurrentContext,

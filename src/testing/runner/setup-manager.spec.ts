@@ -19,6 +19,8 @@ interface FakeOptions {
   resources?: Record<string, Record<string, unknown>>;
   /** Setup id → browser state the setup returns. */
   state?: Record<string, SetupState>;
+  /** Set `value` to true to simulate a canceled run; `onCall` runs at the start of every runSteps call. */
+  canceled?: { value: boolean; onCall?: (args: RunStepsArgs) => void };
 }
 
 function build(setups: SetupSpec[], opts: FakeOptions = {}) {
@@ -27,6 +29,7 @@ function build(setups: SetupSpec[], opts: FakeOptions = {}) {
   const calls: RunStepsArgs[] = [];
   const runSteps = jest.fn(async (args: RunStepsArgs) => {
     calls.push(args);
+    opts.canceled?.onCall?.(args);
     if (args.kind === "ready" && (readyFailuresLeft[args.setup.id] ?? 0) > 0) {
       readyFailuresLeft[args.setup.id]--;
       throw new Error(`not ready ${args.setup.id}`);
@@ -57,6 +60,7 @@ function build(setups: SetupSpec[], opts: FakeOptions = {}) {
     applicationKey: "app",
     runSteps,
     reporter,
+    isCanceled: () => opts.canceled?.value === true,
   });
   return { manager, runSteps, calls, onSetupStart, onSetupEnd, store };
 }
@@ -497,8 +501,59 @@ describe("SetupManager", () => {
       });
       await manager.acquire("cart", { forScenarioId: "s1", fresh: false });
       expect(calls.map((c) => `${c.kind}:${c.setup.id}#${c.attempt}`)).toEqual([
-        "setup:login#1", "setup:cart#1", "ready:cart#1", "setup:login#2", "setup:cart#2", "ready:cart#1",
+        "setup:login#1", "setup:cart#1", "ready:cart#1", "setup:login#2", "setup:cart#2", "ready:cart#2",
       ]);
+    });
+
+    it("reports a failed ready check as a failed attempt of the leaf (one setup.end per setup per attempt)", async () => {
+      const { manager, onSetupEnd, onSetupStart } = build([mobile("login"), mobile("cart", { from: "login", ready: [STEP] })], {
+        readyFailures: { cart: 1 },
+      });
+      await manager.acquire("cart", { forScenarioId: "s1", fresh: false });
+
+      expect(onSetupStart.mock.calls.map(([a]) => `${a.setupId}#${a.attempt}`)).toEqual(["login#1", "cart#1", "login#2", "cart#2"]);
+      expect(onSetupEnd.mock.calls.map(([a]) => `${a.setupId}#${a.attempt}:${a.ok}`)).toEqual([
+        "login#1:true", "cart#1:false", "login#2:true", "cart#2:true",
+      ]);
+      expect(onSetupEnd.mock.calls[1][0]).toMatchObject({ error: 'Setup "cart" is not ready: not ready cart', reused: false, forScenarioId: "s1" });
+    });
+
+    it("blocks with an 'is not ready' message when the ready check fails twice", async () => {
+      const { manager } = build([mobile("cart", { ready: [STEP] })], { readyFailures: { cart: 2 } });
+      const error = await manager.acquire("cart", { forScenarioId: "s1", fresh: false }).catch((e) => e);
+      expect(error).toBeInstanceOf(SetupFailedError);
+      expect(error).toMatchObject({ setupId: "cart", message: 'Setup "cart" is not ready: not ready cart' });
+    });
+
+    it("passes the chain attempt to the ready check", async () => {
+      const { manager, calls } = build([mobile("cart", { ready: [STEP] })], { readyFailures: { cart: 1 } });
+      await manager.acquire("cart", { forScenarioId: "s1", fresh: false });
+      expect(calls.filter((c) => c.kind === "ready").map((c) => c.attempt)).toEqual([1, 2]);
+    });
+
+    it("stops at once when the run is canceled: no second attempt and no events after the cancel", async () => {
+      const canceled = { value: false, onCall: (args: RunStepsArgs) => { if (args.setup.id === "cart") canceled.value = true; } };
+      const { manager, calls, onSetupEnd, onSetupStart } = build([mobile("login"), mobile("cart", { from: "login" })], {
+        failures: { cart: 1 },
+        canceled,
+      });
+
+      await expect(manager.acquire("cart", { forScenarioId: "s1", fresh: false })).rejects.not.toBeInstanceOf(SetupFailedError);
+
+      expect(calls.map((c) => `${c.setup.id}#${c.attempt}`)).toEqual(["login#1", "cart#1"]);
+      expect(onSetupStart).toHaveBeenCalledTimes(2);
+      // login ended before the cancel; the canceled cart attempt reports nothing
+      expect(onSetupEnd.mock.calls.map(([a]) => `${a.setupId}#${a.attempt}`)).toEqual(["login#1"]);
+    });
+
+    it("stops when the cancel arrives as a RunCanceledError from the ready check", async () => {
+      const { RunCanceledError } = await import("./run-cancellation");
+      const { manager, calls, onSetupEnd } = build([mobile("cart", { ready: [STEP] })], {
+        canceled: { value: false, onCall: (args) => { if (args.kind === "ready") throw new RunCanceledError(); } },
+      });
+      await expect(manager.acquire("cart", { forScenarioId: "s1", fresh: false })).rejects.toBeInstanceOf(RunCanceledError);
+      expect(calls.map((c) => c.kind)).toEqual(["setup", "ready"]);
+      expect(onSetupEnd).not.toHaveBeenCalled();
     });
 
     it("gives teardowns in reverse chain order, including those of earlier attempts, once per consumer", async () => {
