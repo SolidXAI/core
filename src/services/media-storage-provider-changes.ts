@@ -25,6 +25,8 @@ const normalizeIsPublic = (value: unknown) => value !== false;
  *   bucketName and region are unused.
  * - aws-s3: files live at bucket + key. isPublic only changes how URLs are built (signed or
  *   plain), so it does not move any file.
+ * - azure-blob-storage: files live at container (stored in bucketName) + blob name. isPublic only
+ *   changes how URLs are built (SAS or plain), so it does not move any file. region is unused.
  */
 function locationFieldsFor(type: string | null | undefined): ProviderLocationChange['field'][] {
   switch (type) {
@@ -32,6 +34,8 @@ function locationFieldsFor(type: string | null | undefined): ProviderLocationCha
       return ['isPublic'];
     case MediaStorageProviderType.AwsS3:
       return ['bucketName', 'region'];
+    case MediaStorageProviderType.AzureBlobStorage:
+      return ['bucketName'];
     default:
       return ['bucketName', 'region', 'isPublic'];
   }
