@@ -3,6 +3,7 @@ import { HttpService } from '@nestjs/axios';
 import { SettingService } from './setting.service';
 
 const PROVIDER_CHECK_TIMEOUT_MS = 120_000;
+export type ManagerCredential = string | Record<string, string>;
 
 /** Host-to-host API client for the AgentHub runtime manager control plane. */
 @Injectable()
@@ -28,12 +29,13 @@ export class AgentHubProcessManagerService {
     return base;
   }
 
-  private async request<T>(method: 'GET' | 'POST' | 'PUT', path: string, authorization: string, data?: unknown, timeout = 15000): Promise<T> {
+  private async request<T>(method: 'GET' | 'POST' | 'PUT', path: string, credential: ManagerCredential, data?: unknown, timeout = 15000): Promise<T> {
+    const headers = typeof credential === 'string' ? { Authorization: credential } : credential;
     try {
       const response = await this.httpService.axiosRef.request<T>({
         url: `${this.getBaseUrl()}${path}`,
         method,
-        headers: { Authorization: authorization },
+        headers,
         data,
         timeout,
       });
@@ -60,40 +62,40 @@ export class AgentHubProcessManagerService {
 
   // ---- the Providers page: CLI providers on the AgentHub server. Checking them starts each CLI: allow time. ----
 
-  listProviders(authorization: string, forceRefresh: boolean): Promise<any> {
-    return this.request('GET', `/api/providers?force_refresh=${forceRefresh}`, authorization, undefined, PROVIDER_CHECK_TIMEOUT_MS);
+  listProviders(credential: ManagerCredential, forceRefresh: boolean): Promise<any> {
+    return this.request('GET', `/api/providers?force_refresh=${forceRefresh}`, credential, undefined, PROVIDER_CHECK_TIMEOUT_MS);
   }
 
-  getProvider(authorization: string, providerId: string, forceRefresh: boolean): Promise<any> {
+  getProvider(credential: ManagerCredential, providerId: string, forceRefresh: boolean): Promise<any> {
     return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}?force_refresh=${forceRefresh}`,
-      authorization, undefined, PROVIDER_CHECK_TIMEOUT_MS);
+      credential, undefined, PROVIDER_CHECK_TIMEOUT_MS);
   }
 
-  getProviderModels(authorization: string, providerId: string): Promise<any> {
-    return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}/models`, authorization, undefined, PROVIDER_CHECK_TIMEOUT_MS);
+  getProviderModels(credential: ManagerCredential, providerId: string): Promise<any> {
+    return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}/models`, credential, undefined, PROVIDER_CHECK_TIMEOUT_MS);
   }
 
-  getProviderSettings(authorization: string, providerId: string): Promise<any> {
-    return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}/settings`, authorization);
+  getProviderSettings(credential: ManagerCredential, providerId: string): Promise<any> {
+    return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}/settings`, credential);
   }
 
   /** AgentHub itself refuses this unless the caller is an AgentHub admin. */
-  saveProviderSettings(authorization: string, providerId: string, settings: { enabled?: boolean; program_path?: string; config_dir?: string }): Promise<any> {
-    return this.request('PUT', `/api/providers/${encodeURIComponent(providerId)}/settings`, authorization, settings);
+  saveProviderSettings(credential: ManagerCredential, providerId: string, settings: { enabled?: boolean; program_path?: string; config_dir?: string }): Promise<any> {
+    return this.request('PUT', `/api/providers/${encodeURIComponent(providerId)}/settings`, credential, settings);
   }
 
-  getProviderInstall(authorization: string, providerId: string): Promise<any> {
-    return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}/install`, authorization);
+  getProviderInstall(credential: ManagerCredential, providerId: string): Promise<any> {
+    return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}/install`, credential);
   }
 
   /** Runs the vendor's install script on the AgentHub server in the background; AgentHub refuses it unless the
    *  caller is an AgentHub admin. */
-  startProviderInstall(authorization: string, providerId: string): Promise<any> {
-    return this.request('POST', `/api/providers/${encodeURIComponent(providerId)}/install`, authorization);
+  startProviderInstall(credential: ManagerCredential, providerId: string): Promise<any> {
+    return this.request('POST', `/api/providers/${encodeURIComponent(providerId)}/install`, credential);
   }
 
-  cancelProviderInstall(authorization: string, providerId: string): Promise<any> {
-    return this.request('POST', `/api/providers/${encodeURIComponent(providerId)}/install/cancel`, authorization);
+  cancelProviderInstall(credential: ManagerCredential, providerId: string): Promise<any> {
+    return this.request('POST', `/api/providers/${encodeURIComponent(providerId)}/install/cancel`, credential);
   }
 
   listProcesses(authorization: string): Promise<any[]> {
