@@ -74,7 +74,8 @@ export class MediaMigrationService {
   async preview(request: MediaMigrationRequest) {
     const { source, target, scope } = await this.validate(request, { checkActiveJobs: false });
     const sourceLocationKind = source.type;
-    const sameBucket = source.type === MediaStorageProviderType.AwsS3 && target.type === MediaStorageProviderType.AwsS3
+    const sameBucket = source.type === target.type
+      && (source.type === MediaStorageProviderType.AwsS3 || source.type === MediaStorageProviderType.AzureBlobStorage)
       && source.bucketName === target.bucketName;
 
     // Bucket checks only read, so they are safe here.
@@ -124,7 +125,7 @@ export class MediaMigrationService {
 
     const warnings: string[] = [];
     if (sameBucket) {
-      warnings.push('No files are copied. S3 access is controlled by the bucket policy; this only changes how URLs are generated.');
+      warnings.push(`No files are copied. Access is controlled by the ${source.type === MediaStorageProviderType.AzureBlobStorage ? 'container' : 'bucket'} settings; this only changes how URLs are generated.`);
     }
     if (source.isPublic === false && target.isPublic !== false) {
       warnings.push('Files from a private provider will become publicly reachable.');
@@ -438,8 +439,8 @@ export class MediaMigrationService {
       throw new BadRequestException('The source and target provider are the same. Choose a different target.');
     }
     for (const provider of [source, target]) {
-      if (![MediaStorageProviderType.Filesystem, MediaStorageProviderType.AwsS3].includes(provider.type as MediaStorageProviderType)) {
-        throw new BadRequestException(`Provider "${provider.name}" is of type "${provider.type}", which cannot be migrated. Use filesystem or aws-s3.`);
+      if (![MediaStorageProviderType.Filesystem, MediaStorageProviderType.AwsS3, MediaStorageProviderType.AzureBlobStorage].includes(provider.type as MediaStorageProviderType)) {
+        throw new BadRequestException(`Provider "${provider.name}" is of type "${provider.type}", which cannot be migrated. Use filesystem, aws-s3 or azure-blob-storage.`);
       }
       try {
         resolveLocation(provider, 'check', this.defaultRegion());
@@ -539,7 +540,7 @@ export class MediaMigrationService {
 
   private async checkBuckets(source: MediaStorageProviderMetadata, target: MediaStorageProviderMetadata): Promise<void> {
     for (const [provider, role] of [[source, 'source'], [target, 'target']] as const) {
-      if (provider.type !== MediaStorageProviderType.AwsS3) continue;
+      if (provider.type !== MediaStorageProviderType.AwsS3 && provider.type !== MediaStorageProviderType.AzureBlobStorage) continue;
       await this.transfer.assertBucketReachable(resolveLocation(provider, 'check', this.defaultRegion()), role)
         .catch(error => {
           throw new BadRequestException(error instanceof MigrationError ? error.message : String(error));

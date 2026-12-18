@@ -6,6 +6,7 @@ import { assertStorableKey, equivalentKeys, findTargetKeyCollisions, normalizeTa
 
 const disk = { name: 'fs', type: 'filesystem', isPublic: true } as any;
 const privateDisk = { name: 'fs-private', type: 'filesystem', isPublic: false } as any;
+const azure = { name: 'azure-a', type: 'azure-blob-storage', bucketName: 'container-a', region: 'ignored' } as any;
 const s3 = { name: 's3-a', type: 'aws-s3', bucketName: 'bucket-a', region: 'ap-south-1' } as any;
 
 describe('normalizeTargetKey', () => {
@@ -110,11 +111,38 @@ describe('resolveLocation', () => {
   });
 
   it('rejects an unsupported provider type', () => {
-    expect(() => resolveLocation({ name: 'az', type: 'azure-blob-storage' } as any, 'abc.png')).toThrow(/unsupported type/);
+    expect(() => resolveLocation({ name: 'gcs-a', type: 'gcs' } as any, 'abc.png')).toThrow(/unsupported type/);
+  });
+});
+
+describe('resolveLocation for Azure', () => {
+  it('uses bucketName as the container and ignores the region', () => {
+    expect(resolveLocation(azure, 'dir/abc.png')).toEqual({ kind: 'azure', container: 'container-a', key: 'dir/abc.png' });
+  });
+
+  it('refuses a provider without a container', () => {
+    expect(() => resolveLocation({ ...azure, bucketName: '' }, 'abc.png')).toThrow(
+      expect.objectContaining({ code: 'PROVIDER_MISCONFIGURED', message: expect.stringContaining('has no container (bucketName) set.') }),
+    );
+  });
+
+  it('lists only the key as an equivalent key', () => {
+    expect(equivalentKeys(resolveLocation(azure, 'abc.png'))).toEqual(['abc.png']);
   });
 });
 
 describe('sameLocation', () => {
+  it('compares Azure container and key', () => {
+    const a = resolveLocation(azure, 'abc.png');
+    expect(sameLocation(a, resolveLocation(azure, 'abc.png'))).toBe(true);
+    expect(sameLocation(a, resolveLocation({ ...azure, bucketName: 'container-b' }, 'abc.png'))).toBe(false);
+    expect(sameLocation(a, resolveLocation(azure, 'other.png'))).toBe(false);
+  });
+  it('never treats Azure as the same as disk or an S3 bucket with the same name', () => {
+    const a = resolveLocation(azure, 'abc.png');
+    expect(sameLocation(a, resolveLocation(disk, 'abc.png'))).toBe(false);
+    expect(sameLocation(a, resolveLocation({ ...s3, bucketName: 'container-a' }, 'abc.png'))).toBe(false);
+  });
   it('treats the same S3 bucket and key as the same location, whatever the region or publicity', () => {
     const a = resolveLocation(s3, 'abc.png');
     expect(sameLocation(a, resolveLocation({ ...s3, region: 'us-east-1' }, 'abc.png'))).toBe(true);
