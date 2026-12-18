@@ -23,17 +23,23 @@ export class AgentProviderController {
     if (!activeUser?.roles?.includes('Admin')) throw new ForbiddenException('Admin role required.');
   }
 
+  /** "Refresh all" / "Check again" start the CLIs on the AgentHub server: admins only. Others get what is known. */
+  private forced(forceRefresh: string, activeUser: ActiveUserData) {
+    return forceRefresh === 'true' && !!activeUser?.roles?.includes('Admin');
+  }
+
   @ApiBearerAuth('jwt')
   @Get()
-  listProviders(@Headers('authorization') authorization: string, @Query('forceRefresh') forceRefresh: string) {
-    return this.manager.listProviders(this.bearer(authorization), forceRefresh === 'true');
+  listProviders(@Headers('authorization') authorization: string, @Query('forceRefresh') forceRefresh: string,
+                @ActiveUser() activeUser: ActiveUserData) {
+    return this.manager.listProviders(this.bearer(authorization), this.forced(forceRefresh, activeUser));
   }
 
   @ApiBearerAuth('jwt')
   @Get(':providerId')
   getProvider(@Headers('authorization') authorization: string, @Param('providerId') providerId: string,
-              @Query('forceRefresh') forceRefresh: string) {
-    return this.manager.getProvider(this.bearer(authorization), providerId, forceRefresh === 'true');
+              @Query('forceRefresh') forceRefresh: string, @ActiveUser() activeUser: ActiveUserData) {
+    return this.manager.getProvider(this.bearer(authorization), providerId, this.forced(forceRefresh, activeUser));
   }
 
   @ApiBearerAuth('jwt')
