@@ -34,6 +34,7 @@ import { Media } from "./entities/media.entity";
 import { ModelMetadata } from "./entities/model-metadata.entity";
 import { ModuleMetadata } from "./entities/module-metadata.entity";
 import { CommandService } from "./helpers/command.service";
+import { dangerousMediaUploadFileFilter } from "./helpers/media-upload-file-filter";
 import { SchematicService } from "./helpers/schematic.service";
 import { ListOfValuesSelectionProvider } from "./services/selection-providers/list-of-values-selection-providers.service";
 import { MqDashboardMessageBrokerVariableOptionsProvider } from "./services/selection-providers/mq-dashboard-message-broker-variable-options-provider.service";
@@ -651,6 +652,7 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
       imports: [ConfigModule],
       useFactory: async (configService: ConfigService) => ({
         dest: process.env.AB_MEDIA_UPLOAD_DIR ?? "media-uploads",
+        fileFilter: dangerousMediaUploadFileFilter,
         // A global floor under whatever per-field mediaMaxSizeKb restrictions apply, not a
         // replacement for them - some upload paths (e.g. chatter attachments) had no size cap
         // enforced anywhere before this. Must stay >= the largest legitimate per-field limit
