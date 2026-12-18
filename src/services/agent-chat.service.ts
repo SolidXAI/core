@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, GatewayTimeoutException, HttpException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ForbiddenException, GatewayTimeoutException, HttpException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { AgentChatTokenDto } from '../dtos/agent-chat-token.dto';
 import { ActiveUserData } from '../interfaces/active-user-data.interface';
@@ -51,6 +51,12 @@ export class AgentChatService {
             }
             if (!error?.response) throw new ServiceUnavailableException('Could not connect to the agent runtime');
             // Never relay upstream bodies: validation errors may echo the decrypted key.
+            if (error.response.status === 403 && error.response.data?.detail === 'Agent role is required') {
+                throw new ForbiddenException({
+                    message: "You do not have an assigned role for this agent. In the agent editor's Roles tab, assign a role your account belongs to, save and activate the agent, then retry.",
+                    reason: 'AGENT_ROLE_REQUIRED',
+                });
+            }
             if (error.response.status === 503 && error.response.data?.detail === 'Worker is starting') {
                 throw new ServiceUnavailableException('Worker is starting');
             }
