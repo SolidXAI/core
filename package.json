@@ -40,6 +40,8 @@
     "@aws-sdk/client-textract": "^3.873.0",
     "@aws-sdk/lib-storage": "^3.1032.0",
     "@aws-sdk/s3-request-presigner": "^3.828.0",
+    "@azure/identity": "^4.14.1",
+    "@azure/storage-blob": "^12.34.0",
     "@elasticemail/elasticemail-client": "^4.0.23",
     "@nest-lab/throttler-storage-redis": "^1.1.0",
     "@nestjs/schedule": "^6.0.0",
@@ -115,8 +117,8 @@
     "reflect-metadata": "^0.2.2",
     "typeorm": "^0.3.31",
     "typeorm-naming-strategies": "^4.1.0",
-    "winston": "^3.17.0",
-    "webdriverio": "^10.0.1"
+    "webdriverio": "^10.0.1",
+    "winston": "^3.17.0"
   },
   "devDependencies": {
     "@angular-devkit/schematics": "^19.2.6",
