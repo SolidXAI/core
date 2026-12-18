@@ -76,6 +76,34 @@ export class AgentProviderController {
   }
 
   @ApiBearerAuth('jwt')
+  @Get(':providerId/credentials')
+  getProviderCredentials(@Headers('authorization') authorization: string | undefined, @Param('providerId') providerId: string,
+                         @Headers('solidx-api-key') apiKey?: string) {
+    return this.manager.getProviderCredentials(this.credential(authorization, apiKey), this.validProviderId(providerId));
+  }
+
+  @ApiBearerAuth('jwt')
+  @Put(':providerId/credentials')
+  saveProviderCredentials(@Headers('authorization') authorization: string | undefined, @Param('providerId') providerId: string,
+                          @Body() body: { method?: unknown; keys?: unknown }, @Headers('solidx-api-key') apiKey?: string) {
+    // API keys for the CLIs on the AgentHub server: passed on to AgentHub (which checks admin), never stored or logged here.
+    const id = this.validProviderId(providerId);
+    const cred = this.credential(authorization, apiKey);
+    const change: { method?: 'account' | 'api_key'; keys?: Record<string, string | null> } = {};
+    if (body?.method === 'account' || body?.method === 'api_key') change.method = body.method;
+    else if (body?.method !== undefined) throw new BadRequestException('method must be account or api_key.');
+    if (body?.keys !== undefined) {
+      const keys = body.keys;
+      if (!keys || typeof keys !== 'object' || Array.isArray(keys)
+          || !Object.values(keys).every(v => v === null || typeof v === 'string')) {
+        throw new BadRequestException('keys must map each key name to a key, or to null to remove it.');
+      }
+      change.keys = keys as Record<string, string | null>;
+    }
+    return this.manager.saveProviderCredentials(cred, id, change);
+  }
+
+  @ApiBearerAuth('jwt')
   @Get(':providerId/install')
   getProviderInstall(@Headers('authorization') authorization: string | undefined, @Param('providerId') providerId: string,
                      @Headers('solidx-api-key') apiKey?: string) {
