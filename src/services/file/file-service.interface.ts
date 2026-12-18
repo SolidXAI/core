@@ -1,6 +1,8 @@
 import { Readable } from 'stream';
 
 export interface WriteOptions {
+  /** Disk only: enforce the media boundary and exclusive creation. */
+  confinedMedia?: boolean;
   contentType?: string;
   /** Total size in bytes, if known. Lets S3 pick a part size that fits very large uploads. */
   contentLength?: number;

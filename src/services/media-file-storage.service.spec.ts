@@ -11,7 +11,7 @@ describe('MediaFileStorageService.deleteFile', () => {
   let service: MediaFileStorageService;
 
   beforeEach(() => {
-    diskFileService = { delete: jest.fn().mockResolvedValue(undefined) };
+    diskFileService = { deleteMedia: jest.fn().mockResolvedValue(undefined) };
     s3FileService = { delete: jest.fn().mockResolvedValue(undefined) };
     mediaRepository = { exists: jest.fn().mockResolvedValue(false) };
     const configService: any = { get: jest.fn() };
@@ -20,24 +20,24 @@ describe('MediaFileStorageService.deleteFile', () => {
 
   it('deletes a filesystem file from the disk', async () => {
     await expect(service.deleteFile(media, disk)).resolves.toBe(true);
-    expect(diskFileService.delete).toHaveBeenCalledWith(expect.stringContaining('abc-photo.png'));
+    expect(diskFileService.deleteMedia).toHaveBeenCalledWith(expect.stringContaining('abc-photo.png'));
     expect(s3FileService.delete).not.toHaveBeenCalled();
   });
 
   it("deletes an S3 file from the row's own bucket and region", async () => {
     await expect(service.deleteFile(media, s3)).resolves.toBe(true);
     expect(s3FileService.delete).toHaveBeenCalledWith('bucket-a:abc-photo.png', { region: 'ap-south-1' });
-    expect(diskFileService.delete).not.toHaveBeenCalled();
+    expect(diskFileService.deleteMedia).not.toHaveBeenCalled();
   });
 
   it('keeps the file while another row still uses it, such as a draft/publish version', async () => {
     mediaRepository.exists.mockResolvedValue(true);
     await expect(service.deleteFile(media, disk)).resolves.toBe(false);
-    expect(diskFileService.delete).not.toHaveBeenCalled();
+    expect(diskFileService.deleteMedia).not.toHaveBeenCalled();
   });
 
   it('logs and returns false instead of throwing when storage fails', async () => {
-    diskFileService.delete.mockRejectedValue(new Error('ENOENT'));
+    diskFileService.deleteMedia.mockRejectedValue(new Error('ENOENT'));
     await expect(service.deleteFile(media, disk)).resolves.toBe(false);
   });
 
@@ -45,7 +45,7 @@ describe('MediaFileStorageService.deleteFile', () => {
     await expect(service.deleteFile(media, undefined)).resolves.toBe(false);
     await expect(service.deleteFile(media, { type: 'azure-blob-storage' } as any)).resolves.toBe(false);
     await expect(service.deleteFile({ id: 11 } as any, disk)).resolves.toBe(false);
-    expect(diskFileService.delete).not.toHaveBeenCalled();
+    expect(diskFileService.deleteMedia).not.toHaveBeenCalled();
     expect(s3FileService.delete).not.toHaveBeenCalled();
   });
 });

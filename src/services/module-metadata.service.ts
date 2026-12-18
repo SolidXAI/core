@@ -141,7 +141,7 @@ export class ModuleMetadataService {
         throw new BadRequestException('Dangerous file types are not allowed for the menu icon.');
       }
       const fileName = this.getFileName(files[0]);
-      await this.fileService.copy(files[0].path, resolveDiskMediaPath(fileName));
+      await this.fileService.copyToMedia(files[0].path, resolveDiskMediaPath(fileName));
       await this.fileService.delete(files[0].path);
       createDto.menuIconUrl = `${PUBLIC_MEDIA_URL_PREFIX}/${fileName}`;
     }
@@ -249,7 +249,7 @@ export class ModuleMetadataService {
       }
 
       const fileName = this.getFileName(files[0]);
-      await this.fileService.copy(files[0].path, resolveDiskMediaPath(fileName));
+      await this.fileService.copyToMedia(files[0].path, resolveDiskMediaPath(fileName));
       await this.fileService.delete(files[0].path);
       module.menuIconUrl = `${PUBLIC_MEDIA_URL_PREFIX}/${fileName}`;
     }

@@ -47,8 +47,8 @@ export function buildStoredMediaFileName(file: Pick<Express.Multer.File, 'filena
 }
 
 // Resolves the on-disk path for a media file based on provider visibility. Disk locations
-// come from env (see media-storage-paths.ts) so they always match what ServeStaticModule
-// serves; the settingService argument is kept only for signature compatibility.
+// come from env (see media-storage-paths.ts) so they always match what the public media
+// handler serves; the settingService argument is kept only for signature compatibility.
 export function buildDiskMediaPath(
   fileName: string,
   _settingService: Pick<SettingService, 'getConfigValue'>,
