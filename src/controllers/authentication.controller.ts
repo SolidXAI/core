@@ -155,6 +155,7 @@ export class AuthenticationController {
         @Body() dto: UpdateApiKeyDto,
         @ActiveUser() activeUser: ActiveUserData,
     ) {
+        this.requireInteractiveSession(activeUser);
         return this.apiKeyService.updateKey(id, activeUser.sub, dto);
     }
 

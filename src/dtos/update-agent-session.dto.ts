@@ -41,9 +41,10 @@ export class UpdateAgentSessionDto {
 
     @IsOptional()
     @IsString()
+    // Existing provenance may be round-tripped when editing historical records.
     @IsIn(["solidx", "agentHub"])
     @ApiProperty({ enum: ["solidx", "agentHub"], required: false })
-    runtime: "solidx" | "agentHub";
+    runtime?: "solidx" | "agentHub";
 
     @IsOptional()
     @IsInt()

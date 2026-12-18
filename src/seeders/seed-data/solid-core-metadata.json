@@ -2793,6 +2793,29 @@
             "isSystem": true
           },
           {
+            "name": "encryptedKey",
+            "displayName": "Encrypted Key",
+            "type": "longText",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": true,
+            "encrypt": false,
+            "isSystem": true
+          },
+          {
+            "name": "isDefault",
+            "displayName": "Default Key",
+            "type": "boolean",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "defaultValue": "false",
+            "isSystem": true
+          },
+          {
             "name": "maskedKey",
             "displayName": "Masked Key",
             "type": "shortText",
@@ -10975,12 +10998,12 @@
           {
             "name": "runtime",
             "displayName": "Runtime",
-            "description": "Runtime that created or hosted this session.",
+            "description": "Historical runtime provenance. Retired SolidX and unknown values are preserved; new sessions use AgentHub.",
             "type": "selectionStatic",
             "ormType": "varchar",
             "isSystem": true,
             "defaultValue": null,
-            "selectionStaticValues": "solidx:SolidX,agentHub:AgentHub",
+            "selectionStaticValues": "solidx:SolidX (historical),agentHub:AgentHub",
             "selectionValueType": "string",
             "required": false,
             "unique": false,
@@ -13259,6 +13282,7 @@
         "AuthenticationController.logout",
         "AuthenticationController.me",
         "AuthenticationController.apiKeyMe",
+        "AgentChatController.createToken",
         "ModelMetadataController.navigation",
         "FieldMetadataController.getSelectionDynamicValues",
         "FieldMetadataController.getSelectionDynamicValue",

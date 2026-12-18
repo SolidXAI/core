@@ -1,0 +1,31 @@
+import { ServiceUnavailableException } from '@nestjs/common';
+import { AgentHubProcessManagerService } from './agent-hub-process-manager.service';
+
+describe('AgentHub integration enablement', () => {
+    function setup(enabled: boolean | string, launcher = false) {
+        const request = jest.fn().mockResolvedValue({ data: [] });
+        const settings: Record<string, unknown> = {
+            solidxAgentHubEnabled: enabled, solidAgentEnabled: launcher,
+            solidxAgentHubBackendUrl: 'https://hub.example',
+        };
+        const service = new AgentHubProcessManagerService({ axiosRef: { request } } as any,
+            { getConfigValue: (key: string) => settings[key] } as any);
+        return { service, request };
+    }
+
+    it('blocks control-plane operations when integration is disabled, even if the launcher is enabled', async () => {
+        const { service, request } = setup(false, true);
+        await expect(service.listProcesses('Bearer admin')).rejects.toBeInstanceOf(ServiceUnavailableException);
+        expect(await service.reseedCatalog('Bearer admin')).toBeNull();
+        expect(request).not.toHaveBeenCalled();
+    });
+
+    it.each([true, 'true'])('allows operations and reseeding with hidden launcher and enabled=%s', async enabled => {
+        const { service, request } = setup(enabled);
+        await service.listProcesses('Bearer admin');
+        await service.reseedCatalog('Bearer admin');
+        expect(request.mock.calls.map(([args]) => args.url)).toEqual([
+            'https://hub.example/api/processes', 'https://hub.example/api/catalog/reseed',
+        ]);
+    });
+});

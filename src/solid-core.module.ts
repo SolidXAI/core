@@ -521,6 +521,8 @@ import { AgentUserMemory } from "./entities/agent-user-memory.entity";
 import { AgentHumanRequest } from "./entities/agent-human-request.entity";
 import { AgentConfigVersion } from "./entities/agent-config-version.entity";
 import { AgentRegistryController } from "./controllers/agent-registry.controller";
+import { AgentChatController } from './controllers/agent-chat.controller';
+import { AgentChatService } from './services/agent-chat.service';
 import { AgentEmbedController } from './controllers/agent-embed.controller';
 import { AgentProviderController } from './controllers/agent-provider.controller';
 import { AdminEmbedController } from './controllers/admin-embed.controller';
@@ -786,6 +788,7 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     AgentRegistryController,
     AgentEmbedController,
     AgentProviderController,
+    AgentChatController,
     AdminEmbedController,
     AgentToolRegistryController,
     AgentSkillRegistryController,
@@ -950,6 +953,7 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     ApiKeyGuard,
     MediaSignedUrlGuard,
     ApiKeyService,
+    AgentChatService,
     MpinService,
     ActiveSessionStorageService,
     AccessTokenDenylistService,

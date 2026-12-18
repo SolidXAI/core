@@ -1,4 +1,6 @@
 import {
+    BadRequestException,
+    ServiceUnavailableException,
     ForbiddenException,
     Injectable,
     Logger,
@@ -15,6 +17,7 @@ import { ActiveUserData } from 'src/interfaces/active-user-data.interface';
 import { UserApiKeyRepository } from 'src/repository/user-api-key.repository';
 import { PermissionMetadataService } from 'src/services/permission-metadata.service';
 import { AuthenticationService } from './authentication.service';
+import { EncryptionService } from './encryption.service';
 import { UserRepository } from 'src/repository/user.repository';
 
 const portalAccessTokenTtl = 300;
@@ -44,19 +47,26 @@ export class ApiKeyService {
         const hashedKey = this.hash(rawKey);
         const maskedKey = 'sldx_****' + rawKey.slice(-4);
 
-        const record = this.apiKeyRepository.create({
-            name: dto.name,
-            hashedKey,
-            maskedKey,
-            isActive: true,
-            expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
-            user,
+        const encryptedKey = this.encryption().encrypt(rawKey);
+        const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
+        if (expiresAt && expiresAt.getTime() <= Date.now()) {
+            throw new BadRequestException('API key expiry must be in the future');
+        }
+        const record = await this.apiKeyRepository.manager.transaction(async (manager) => {
+            // Serialize default changes, including simultaneous first-key creation, per user.
+            await manager.findOneOrFail(User, { where: { id: userId }, lock: { mode: 'pessimistic_write' } });
+            const repo = manager.getRepository(UserApiKey);
+            const hasDefault = await repo.exists({ where: { user: { id: userId }, isDefault: true } });
+            const isDefault = dto.isDefault ?? !hasDefault;
+            if (isDefault) await repo.update({ user: { id: userId }, isDefault: true }, { isDefault: false });
+            return repo.save(repo.create({ name: dto.name, hashedKey, encryptedKey, maskedKey,
+                isActive: true, isDefault, expiresAt, user }));
         });
 
-        await this.apiKeyRepository.save(record);
-
-        // Strip hashedKey from the returned record — maskedKey is all the UI needs
+        // Never return stored credential material, including the encrypted copy.
         delete (record as any).hashedKey;
+        delete (record as any).encryptedKey;
+        record.isLegacy = false;
 
         return { apiKey: rawKey, record };
     }
@@ -96,20 +106,54 @@ export class ApiKeyService {
     }
 
     async updateKey(id: number, userId: number, dto: UpdateApiKeyDto): Promise<void> {
-        const keyRecord = await this.apiKeyRepository.findOne({
-            where: { id, user: { id: userId } },
+        await this.apiKeyRepository.manager.transaction(async (manager) => {
+            await manager.findOneOrFail(User, { where: { id: userId }, lock: { mode: 'pessimistic_write' } });
+            const repo = manager.getRepository(UserApiKey);
+            const key = await repo.createQueryBuilder('key').addSelect('key.encryptedKey')
+                .where({ id, user: { id: userId } }).getOne();
+            if (!key) throw new NotFoundException('API key not found');
+            const isActive = dto.isActive ?? key.isActive;
+            if (dto.isDefault === true && (!isActive || !key.encryptedKey
+                || (key.expiresAt && key.expiresAt.getTime() <= Date.now()))) {
+                throw new BadRequestException('Choose an active, unexpired key generated with encryption enabled');
+            }
+            if (dto.isDefault === true) {
+                await repo.update({ user: { id: userId }, isDefault: true }, { isDefault: false });
+            }
+            await repo.update(id, { isActive, isDefault: isActive ? (dto.isDefault ?? key.isDefault) : false });
         });
+    }
 
-        if (!keyRecord) {
-            throw new NotFoundException('API key not found');
+    /** Only the host's token exchange may recover a key; never return it from an API. */
+    async getDefaultKey(userId: number): Promise<string> {
+        const key = await this.apiKeyRepository.manager.getRepository(UserApiKey)
+            .createQueryBuilder('key').addSelect('key.encryptedKey')
+            .innerJoinAndSelect('key.user', 'user')
+            .where({ user: { id: userId }, isDefault: true, isActive: true }).getOne();
+        if (key && (!key.user?.active || key.user.forcePasswordChange)) {
+            throw new ForbiddenException('Your account is not eligible for agent sign-in');
         }
+        const setupMessage = 'Go to Users → your user → API Keys and generate a new key or nominate an active, unexpired key as default.';
+        if (!key || (key.expiresAt && key.expiresAt.getTime() <= Date.now())) {
+            throw new ForbiddenException({ message: setupMessage, reason: 'DEFAULT_API_KEY_REQUIRED' });
+        }
+        if (!key.encryptedKey) {
+            throw new ServiceUnavailableException({ message: setupMessage, reason: 'DEFAULT_API_KEY_REQUIRED' });
+        }
+        const encryption = this.encryption();
+        try {
+            const rawKey = encryption.decrypt(key.encryptedKey);
+            if (this.hash(rawKey) !== key.hashedKey) throw new Error('Key mismatch');
+            return rawKey;
+        } catch {
+            throw new ServiceUnavailableException({ message: setupMessage, reason: 'DEFAULT_API_KEY_REQUIRED' });
+        }
+    }
 
-        await this.apiKeyRepository.manager
-            .createQueryBuilder()
-            .update(UserApiKey)
-            .set({ isActive: dto.isActive })
-            .where('id = :id', { id })
-            .execute();
+    private encryption(): EncryptionService {
+        const key = process.env.APP_ENCRYPTION_KEY;
+        if (!key) throw new ServiceUnavailableException('APP_ENCRYPTION_KEY is required for API key encryption');
+        return new EncryptionService(key);
     }
 
     async createPortalSession(rawKey: string) {
