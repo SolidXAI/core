@@ -80,7 +80,7 @@ export class FileStorageProvider<T> implements MediaStorageProvider<T> {
             const fileName = pair[1];
             const extraMeta = pair[2];
             const fullPath = buildDiskMediaPath(fileName, this.settingService, storageProvider);
-            const { size: fileSize } = await this.fileService.writeMediaStreamWithMetadata(fullPath, stream);
+            const { size: fileSize } = await this.fileService.replaceMediaStreamWithMetadata(fullPath, stream);
             const mediaEntity = await this.mediaRepository.createMedia(
                 buildMediaRecordCreateInput(this.getEntityId(entity), mediaFieldMetadata, storageProvider, {
                     relativeUri: fileName,

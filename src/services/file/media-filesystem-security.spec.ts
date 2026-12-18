@@ -145,8 +145,26 @@ describe('filesystem media confinement (real filesystem)', () => {
 
   it('does not truncate existing files or hard-linked outside files', async () => {
     await fs.link(path.join(outside, 'sentinel.txt'), path.join(getPublicMediaStorageDir(), 'existing.txt'));
-    await expect(provider.storeStreams([[bytes(), 'existing.txt']], { id: 1 }, field)).rejects.toMatchObject({ code: 'EEXIST' });
+    await expect(provider.storeStreams([[bytes(), 'existing.txt']], { id: 1 }, field)).rejects.toThrow('single link');
     expect(await fs.readFile(path.join(outside, 'sentinel.txt'), 'utf8')).toBe('unchanged');
+    expect(await fs.readdir(getPublicMediaStorageDir())).toEqual(['existing.txt']);
+  });
+
+  it('replaces an existing regular file with the same name and leaves no temp files', async () => {
+    await provider.storeStreams([[Readable.from(['first bytes']), 'same.txt']], { id: 1 }, field);
+    await provider.storeStreams([[Readable.from(['second bytes']), 'same.txt']], { id: 1 }, field);
+    expect(await fs.readFile(resolveDiskMediaPath('same.txt'), 'utf8')).toBe('second bytes');
+    expect(await fs.readdir(getPublicMediaStorageDir())).toEqual(['same.txt']);
+    expect(repo.createMedia).toHaveBeenCalledTimes(2);
+    expect(repo.createMedia.mock.calls[1][0].fileSize).toBe(12);
+  });
+
+  it('a failed replacement leaves the existing file intact and keeps the source error', async () => {
+    await fs.writeFile(resolveDiskMediaPath('kept.txt'), 'original bytes');
+    const stream = Readable.from((async function* () { yield 'partial'; throw new Error('source failed'); })());
+    await expect(provider.storeStreams([[stream, 'kept.txt']], { id: 1 }, field)).rejects.toThrow('source failed');
+    expect(await fs.readFile(resolveDiskMediaPath('kept.txt'), 'utf8')).toBe('original bytes');
+    expect(await fs.readdir(getPublicMediaStorageDir())).toEqual(['kept.txt']);
   });
 
   it('removes partial files after a stream fails', async () => {
@@ -227,7 +245,8 @@ describe('filesystem media confinement (real filesystem)', () => {
       await fs.writeFile(file, 'replacement sentinel');
       throw new Error('original source error');
     })());
-    await expect(disk.writeMediaStream(file, stream)).rejects.toThrow('original source error');
+    // The exclusive primitive writes in place, so this exercises its inode-checked cleanup.
+    await expect(disk.writeMediaStreamWithMetadata(file, stream)).rejects.toThrow('original source error');
     expect(await fs.readFile(file, 'utf8')).toBe('replacement sentinel');
   });
 
@@ -235,7 +254,7 @@ describe('filesystem media confinement (real filesystem)', () => {
     const file = resolveDiskMediaPath('changed.txt');
     const stream = Readable.from((async function* () {
       yield 'original bytes';
-      await fs.rename(file, `${file}.old`);
+      // Another writer creates the destination while this upload is still streaming.
       await fs.writeFile(file, 'replacement bytes');
     })());
     await expect(provider.storeStreams([[stream, 'changed.txt']], { id: 1 }, field)).rejects.toThrow('Media destination changed');

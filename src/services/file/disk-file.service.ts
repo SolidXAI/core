@@ -92,9 +92,48 @@ export class DiskFileService implements IFileService {
   }
 
   async writeMediaStream(filePath: string, stream: Readable): Promise<string> {
-    return (await this.writeMediaStreamWithMetadata(filePath, stream)).url;
+    return (await this.replaceMediaStreamWithMetadata(filePath, stream)).url;
   }
 
+  /**
+   * Write media to `filePath`, replacing a regular file that is already there. The bytes go to a
+   * hidden temp file in the same folder through the exclusive write below, and the temp file is
+   * renamed into place only once complete, so a failed write leaves the existing file intact.
+   * A symlink, hard link or directory at the destination is refused, and so is a destination that
+   * appears or changes while the bytes are being written.
+   */
+  async replaceMediaStreamWithMetadata(filePath: string, stream: Readable): Promise<MediaWriteResult> {
+    let tempPath: string | undefined;
+    let written: MediaWriteResult | undefined;
+    try {
+      assertDiskMediaPath(filePath);
+      const existing = this.inspectMediaDestination(filePath);
+      // Dot-prefixed, so the public media handler never serves a half-written file.
+      tempPath = path.join(path.dirname(filePath), `.media-upload-${randomUUID()}.tmp`);
+      written = await this.writeMediaStreamWithMetadata(tempPath, stream);
+      // No yield from here to the rename.
+      assertDiskMediaPath(filePath);
+      if (!this.sameDestination(existing, this.inspectMediaDestination(filePath))) {
+        throw new Error('Media destination changed during upload');
+      }
+      // rename replaces the destination entry itself and never follows it.
+      fs.renameSync(tempPath, filePath);
+      tempPath = undefined;
+      this.assertRegularMediaFile(fs.lstatSync(filePath));
+      if (!this.sameMediaFile(fs.lstatSync(filePath, { bigint: true }), written.identity)) {
+        throw new Error('Media destination changed during upload');
+      }
+      return { url: this.buildUrl(filePath), size: written.size, identity: written.identity };
+    } catch (error) {
+      stream.destroy();
+      if (tempPath && written) {
+        try { this.removeMediaFile(tempPath, written.identity); } catch { /* Preserve the source error. */ }
+      }
+      throw error;
+    }
+  }
+
+  /** Exclusive write: fails with EEXIST if `filePath` exists. Migration staging relies on this. */
   async writeMediaStreamWithMetadata(filePath: string, stream: Readable): Promise<MediaWriteResult> {
     let fd: number | undefined;
     let identity: MediaFileIdentity | undefined;
@@ -188,6 +227,24 @@ export class DiskFileService implements IFileService {
     const stat = fs.lstatSync(filePath, { bigint: true });
     if (expected && !this.sameMediaFile(stat, expected)) return;
     fs.unlinkSync(filePath);
+  }
+
+  /** Identity of the regular file at `filePath`, or null if there is none. Anything else is refused. */
+  private inspectMediaDestination(filePath: string): MediaFileIdentity | null {
+    let stat: fs.BigIntStats;
+    try {
+      stat = fs.lstatSync(filePath, { bigint: true });
+    } catch (error: any) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+    this.assertRegularMediaFile(fs.lstatSync(filePath));
+    return { dev: stat.dev, ino: stat.ino, birthtimeNs: stat.birthtimeNs };
+  }
+
+  private sameDestination(before: MediaFileIdentity | null, after: MediaFileIdentity | null): boolean {
+    if (!before || !after) return before === after;
+    return before.dev === after.dev && before.ino === after.ino && before.birthtimeNs === after.birthtimeNs;
   }
 
   private sameMediaFile(stat: fs.BigIntStats, expected: MediaFileIdentity): boolean {
