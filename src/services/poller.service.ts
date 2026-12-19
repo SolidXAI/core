@@ -97,15 +97,15 @@ export class PollerService implements OnModuleDestroy, BeforeApplicationShutdown
         state.inFlight = true;
 
         try {
-            await this.withTimeout(
+            const didWork = await this.withTimeout(
                 state.processNext(state.queueName),
                 state.opts.timeoutPerIterationMs,
             );
 
-            // success: reset backoff and schedule next run after base delay
+            // success: reset backoff; drain immediately when work was processed, otherwise wait baseDelayMs
             state.backoff = state.opts.baseDelayMs;
             // this.logger.debug(`[${state.queueName}] iteration completed`);
-            this.schedule(state, state.opts.baseDelayMs);
+            this.schedule(state, didWork === true ? 0 : state.opts.baseDelayMs);
         } catch (err: unknown) {
             const msg = this.errorToString(err);
             this.logger.error(`[${state.queueName}] iteration failed: ${msg}`);
