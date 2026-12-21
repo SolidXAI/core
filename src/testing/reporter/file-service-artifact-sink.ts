@@ -45,6 +45,7 @@ export class FileServiceArtifactSink implements IArtifactSink {
     const location = this.opts.pathBuilder ? this.opts.pathBuilder.build(storageKey) : storageKey;
     const url = await this.fileService.write(location, buffer, {
       contentType: args.contentType,
+      confinedMedia: !!this.opts.pathBuilder,
       region: this.opts.region,
     });
     return { storageKey, url, sizeBytes: buffer.byteLength };

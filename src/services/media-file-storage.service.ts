@@ -55,7 +55,7 @@ export class MediaFileStorageService {
 
       switch (provider.type as MediaStorageProviderType) {
         case MediaStorageProviderType.Filesystem:
-          await this.diskFileService.delete(buildDiskMediaPath(media.relativeUri, this.settingService, provider));
+          await this.diskFileService.deleteMedia(buildDiskMediaPath(media.relativeUri, this.settingService, provider));
           return true;
         case MediaStorageProviderType.AwsS3:
           await this.s3FileService.delete(

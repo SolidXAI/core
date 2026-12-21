@@ -64,6 +64,16 @@ describe('host agent token exchange', () => {
         }
     });
 
+    it('reports an agent role denial as actionable 403 without relaying arbitrary upstream data', async () => {
+        const { service, post } = setup();
+        post.mockRejectedValueOnce({ response: { status: 403, data: { detail: 'Agent role is required', apiKey: 'private-api-key' } } });
+        await expect(service.createToken({ agentId: 14 }, user)).rejects.toMatchObject({
+            status: 403, response: { reason: 'AGENT_ROLE_REQUIRED', message: expect.stringContaining("Roles tab") },
+        });
+        post.mockRejectedValueOnce({ response: { status: 403, data: { detail: 'private-api-key' } } });
+        await expect(service.createToken({ agentId: 14 }, user)).rejects.toThrow('Agent runtime rejected the token exchange');
+    });
+
     it('handles timeouts, worker startup, network errors and invalid success responses', async () => {
         const { service, post } = setup();
         post.mockRejectedValueOnce({ code: 'ECONNABORTED' });

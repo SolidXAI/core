@@ -1,3 +1,4 @@
+import { MediaFilesInterceptor, MAX_MEDIA_FILES_PER_FIELD } from '../interceptors/media-files.interceptor';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { AnyFilesInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
@@ -54,7 +55,7 @@ export class MediaController {
   // @SkipThrottle({ short: false, login: true, burst: true, sustained: true }) //Enable the short throttle only
   @ApiBearerAuth("jwt")
   @Post('/upload')
-  @UseInterceptors(AnyFilesInterceptor())
+  @UseInterceptors(MediaFilesInterceptor([{ name: 'files', maxCount: MAX_MEDIA_FILES_PER_FIELD }]))
   upload(@UploadedFiles() files: Array<Express.Multer.File>, @Body() createDto: CreateMediaDto, @SolidRequestContextDecorator() solidRequestContext: SolidRequestContextDto) {
       // this.logger.log(`Creating a new model: ${JSON.stringify(createDto)}`);
       return this.service.upload(createDto, files, solidRequestContext);
@@ -96,7 +97,7 @@ export class MediaController {
     const media = await this.service.findOne(+id, {}, solidRequestContext);
     const { stream, fileName, mimeType } = await this.service.fileDownloadStream(media);
 
-    // Mirror the static-serve hardening in SolidCoreModule: only a small allowlist of media
+    // Mirror the public media handler hardening: only a small allowlist of media
     // types is ever safe to render inline. Anything else is forced to download rather than be
     // displayed/executed, regardless of the mimetype the record was stored with - nosniff
     // alone would not help here, since it faithfully honours a declared text/html.
@@ -117,7 +118,7 @@ export class MediaController {
       crossOriginResourcePolicy: true,
     });
 
-    // See the matching comment in solid-core.module.ts's setHeaders: <img>/CSS never execute
+    // See the matching policy in public-media.middleware.ts: <img>/CSS never execute
     // svg script, but a direct navigation to this URL would, so pin it to a locked-down
     // document. Keyed on the extension (which now drives effectiveMimeType above too), not on
     // the stored mimeType, so the spoofed-Content-Type case above is covered as well.

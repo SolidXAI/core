@@ -6,7 +6,6 @@ import { MediaStorageProvider } from "src/interfaces";
 import { MediaRepository } from "src/repository/media.repository";
 import { DiskFileService } from "src/services/file";
 import { Readable } from "stream";
-import * as fs from "fs";
 import { SettingService } from "../setting.service";
 import { MediaDownloadUrlService } from "src/services/media-download-url.service";
 import { MediaFileStorageService } from "src/services/media-file-storage.service";
@@ -52,7 +51,7 @@ export class FileStorageProvider<T> implements MediaStorageProvider<T> {
             // Store the file in the configured file storage directory
             const fileName = buildStoredMediaFileName(file);
             const fileStoragePath = buildDiskMediaPath(fileName, this.settingService, storageProvider);
-            await this.fileService.copy(file.path, fileStoragePath);
+            await this.fileService.copyToMedia(file.path, fileStoragePath);
             await this.fileService.delete(file.path);
 
             // Create an entry in the media table
@@ -81,8 +80,7 @@ export class FileStorageProvider<T> implements MediaStorageProvider<T> {
             const fileName = pair[1];
             const extraMeta = pair[2];
             const fullPath = buildDiskMediaPath(fileName, this.settingService, storageProvider);
-            await this.fileService.writeStream(fullPath, stream);
-            const { size: fileSize } = await fs.promises.stat(fullPath);
+            const { size: fileSize } = await this.fileService.replaceMediaStreamWithMetadata(fullPath, stream);
             const mediaEntity = await this.mediaRepository.createMedia(
                 buildMediaRecordCreateInput(this.getEntityId(entity), mediaFieldMetadata, storageProvider, {
                     relativeUri: fileName,
@@ -118,7 +116,7 @@ export class FileStorageProvider<T> implements MediaStorageProvider<T> {
         if (!media?.relativeUri) {
             return;
         }
-        await this.fileService.delete(buildDiskMediaPath(media.relativeUri, this.settingService, media.mediaStorageProviderMetadata));
+        await this.fileService.deleteMedia(buildDiskMediaPath(media.relativeUri, this.settingService, media.mediaStorageProviderMetadata));
     }
 
     private resolveMediaStorageProvider(media: Media, mediaFieldMetadata?: FieldMetadata): MediaStorageProviderMetadata | undefined {

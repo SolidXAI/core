@@ -178,17 +178,13 @@ describeIfDb('media migration end to end', () => {
     expect((await rowOn(row.id)).mediaStorageProviderMetadata.id).toBe(privateProvider.id);
   });
 
-  // A file outside the media folders is stored under its bare file name, so it can share a name with a public one.
-  const writeElsewhere = (name: string, content: string) => {
-    const dir = path.join(workRoot, 'other');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, name), content);
-    return path.join(dir, name);
-  };
+  // Legacy relative aliases can still compete for one target name. Absolute
+  // paths are intentionally unsupported by filesystem providers.
+  const legacyAlias = (name: string) => `media-files-storage/${name}`;
 
-  it('refuses to copy two different files to the same target name within one job', async () => {
+  it('refuses to assign two source keys to the same target name within one job', async () => {
     writeSource('epsilon.txt', 'public copy');
-    const elsewhere = writeElsewhere('epsilon.txt', 'another file');
+    const elsewhere = legacyAlias('epsilon.txt');
     await addRow('epsilon.txt', 5);
     await addRow(elsewhere, 5);
     const job = await createJob({ ...(await inField(5)), concurrency: 1 });
@@ -402,7 +398,7 @@ describeIfDb('media migration end to end', () => {
     const winnerContent = new Map<number, string[]>();
     for (const i of pairs) {
       writeSource(`pair${i}.txt`, `public ${i}`);
-      const elsewhere = writeElsewhere(`pair${i}.txt`, `elsewhere ${i}`);
+      const elsewhere = legacyAlias(`pair${i}.txt`);
       await addRow(`pair${i}.txt`, 40);
       await addRow(elsewhere, 40);
       winnerContent.set(i, [`public ${i}`, `elsewhere ${i}`]);
@@ -421,12 +417,13 @@ describeIfDb('media migration end to end', () => {
   });
 
   it('refuses a file name too long to track, even when it would shorten to a usable target name', async () => {
-    const longDir = path.join(workRoot, 'other', ...Array(230).fill('d'));
+    const longKey = [...Array(230).fill('d'), 'long.txt'].join('/');
+    const longDir = path.join(publicDir, path.dirname(longKey));
     fs.mkdirSync(longDir, { recursive: true });
     const longFile = path.join(longDir, 'long.txt');
     fs.writeFileSync(longFile, 'long');
     expect(longFile.length).toBeGreaterThan(450);
-    const row = await addRow(longFile, 25);
+    const row = await addRow(longKey, 25);
 
     const job = await createJob(await inField(25));
     expect((await runner.run(job.id)).status).toBe('completed_with_errors');

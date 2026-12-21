@@ -166,7 +166,7 @@ export class MediaService extends CRUDService<Media> {
     switch (loadedMedia.mediaStorageProviderMetadata.type as MediaStorageProviderType) {
       case MediaStorageProviderType.Filesystem:
         return {
-          stream: await this.diskFileService.readStream(
+          stream: await this.diskFileService.readMediaStream(
             buildDiskMediaPath(loadedMedia.relativeUri, this.settingService, loadedMedia.mediaStorageProviderMetadata),
           ),
           fileName,

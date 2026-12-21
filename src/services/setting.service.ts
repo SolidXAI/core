@@ -387,7 +387,7 @@ export class SettingService {
         // The path builder constructs the provider-appropriate storage path
         const fileContent = await fsPromises.readFile(file.path);
         const storagePath = this.pathBuilder.build(relativeFileName);
-        const fileUrl = await this.fileService.write(storagePath, fileContent, { contentType: file.mimetype });
+        const fileUrl = await this.fileService.write(storagePath, fileContent, { contentType: file.mimetype, confinedMedia: true });
         // Delete the temp file from local disk
         await fsPromises.unlink(file.path);
 

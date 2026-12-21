@@ -1,11 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import * as fs from 'fs';
-import * as fsPromises from 'fs/promises';
 import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { Readable } from 'stream';
-import { DiskFileService, S3FileService } from 'src/services/file';
+import { DiskFileService, S3FileService, MediaWriteResult, MediaFileIdentity } from 'src/services/file';
 import { MediaLocation } from './media-location';
+import { assertDiskMediaPath } from '../file/media-storage-paths';
 import { MigrationError, StorageRole, toMigrationError } from './migration-error';
 
 // CopyObject works up to 5 GB. Larger S3 objects are streamed instead.
@@ -44,10 +43,11 @@ export class MediaTransferService {
   ) { }
 
   /** Size of the stored file, or null if it does not exist. */
-  async stat(location: MediaLocation, role: StorageRole): Promise<{ size: number } | null> {
+  async stat(location: MediaLocation, role: StorageRole): Promise<{ size: number; identity?: MediaFileIdentity } | null> {
     try {
       if (location.kind === 'disk') {
-        return await this.diskFileService.stat(location.absolutePath);
+        assertDiskMediaPath(location.absolutePath);
+        return await this.diskFileService.statMedia(location.absolutePath);
       }
       return await this.s3FileService.stat(objectPath(location), { region: location.region });
     } catch (error) {
@@ -82,20 +82,21 @@ export class MediaTransferService {
    * Copies `source` to `target`. `sourceSize` decides whether an S3-to-S3 copy can use a
    * single server-side CopyObject or must be streamed, and sizes the multipart upload.
    */
-  async copy(source: MediaLocation, target: MediaLocation, options: { sourceSize: number; contentType?: string }): Promise<void> {
+  async copy(source: MediaLocation, target: MediaLocation, options: { sourceSize: number; contentType?: string; replaceTarget?: MediaFileIdentity }): Promise<void> {
     const upload = { contentType: options.contentType, contentLength: options.sourceSize };
     try {
+      if (source.kind === 'disk') assertDiskMediaPath(source.absolutePath);
+      if (target.kind === 'disk') assertDiskMediaPath(target.absolutePath);
       if (source.kind === 'disk' && target.kind === 'disk') {
-        await this.writeAtomically(target.absolutePath, async tmp => {
-          await fsPromises.copyFile(source.absolutePath, tmp);
-        });
+        await this.useStream(await this.diskFileService.readMediaStream(source.absolutePath), stream =>
+          this.writeAtomically(target.absolutePath, tmp => this.diskFileService.writeMediaStreamWithMetadata(tmp, stream), options.replaceTarget));
       } else if (source.kind === 'disk' && target.kind === 's3') {
-        await this.useStream(fs.createReadStream(source.absolutePath), stream =>
+        await this.useStream(await this.diskFileService.readMediaStream(source.absolutePath), stream =>
           this.s3FileService.writeStream(objectPath(target), stream, { region: target.region, ...upload }));
       } else if (source.kind === 's3' && target.kind === 'disk') {
         const body = await this.s3FileService.readStream(objectPath(source), { region: source.region });
         await this.useStream(body, stream =>
-          this.writeAtomically(target.absolutePath, tmp => this.diskFileService.writeStream(tmp, stream).then(() => undefined)));
+          this.writeAtomically(target.absolutePath, tmp => this.diskFileService.writeMediaStreamWithMetadata(tmp, stream), options.replaceTarget));
       } else if (source.kind === 's3' && target.kind === 's3') {
         if (options.sourceSize <= MAX_SINGLE_COPY_BYTES) {
           await this.s3FileService.copy(objectPath(source), objectPath(target), { region: target.region });
@@ -117,7 +118,7 @@ export class MediaTransferService {
   async delete(location: MediaLocation, role: StorageRole = 'target'): Promise<void> {
     try {
       if (location.kind === 'disk') {
-        await this.diskFileService.delete(location.absolutePath).catch(error => {
+        await this.diskFileService.deleteMedia(location.absolutePath).catch(error => {
           if (error?.code !== 'ENOENT') {
             throw error;
           }
@@ -145,7 +146,7 @@ export class MediaTransferService {
     let written = false;
     try {
       if (probe.kind === 'disk') {
-        await this.diskFileService.write(probe.absolutePath, payload);
+        await this.diskFileService.writeMediaStream(probe.absolutePath, Readable.from([payload]));
       } else {
         await this.s3FileService.write(objectPath(probe), payload, { region: probe.region });
       }
@@ -174,16 +175,18 @@ export class MediaTransferService {
     }
   }
 
-  // Writes into a temporary sibling file, then renames it into place. Removes the temporary
-  // file if the write fails.
-  private async writeAtomically(finalPath: string, write: (tmpPath: string) => Promise<void>): Promise<void> {
-    await fsPromises.mkdir(path.dirname(finalPath), { recursive: true });
+  // Publish with an exclusive link so a competing upload is never overwritten.
+  private async writeAtomically(finalPath: string, write: (tmpPath: string) => Promise<MediaWriteResult>, replace?: MediaFileIdentity): Promise<void> {
+    assertDiskMediaPath(finalPath);
     const tmpPath = `${finalPath}.migrating-${randomUUID()}`;
+    let written: MediaWriteResult | undefined;
     try {
-      await write(tmpPath);
-      await fsPromises.rename(tmpPath, finalPath);
+      written = await write(tmpPath);
+      this.diskFileService.publishMediaFile(tmpPath, finalPath, written.identity, replace);
     } catch (error) {
-      await fsPromises.rm(tmpPath, { force: true }).catch(() => undefined);
+      // The writer cleans its own partial files. After a completed write, remove
+      // only that inode, never a replacement now occupying the staging name.
+      if (written) await this.diskFileService.deleteMedia(tmpPath, written.identity).catch(() => undefined);
       throw error;
     }
   }
@@ -210,8 +213,9 @@ export class MediaTransferService {
 
   private async contentHash(location: MediaLocation, role: StorageRole): Promise<string> {
     try {
+      if (location.kind === 'disk') assertDiskMediaPath(location.absolutePath);
       const stream = location.kind === 'disk'
-        ? fs.createReadStream(location.absolutePath)
+        ? await this.diskFileService.readMediaStream(location.absolutePath)
         : await this.s3FileService.readStream(objectPath(location), { region: location.region });
       return await this.useStream(stream, async readable => {
         const hash = createHash('sha256');
@@ -257,12 +261,9 @@ export class MediaTransferService {
 
   private async failedSide(error: any, source: MediaLocation, target: MediaLocation): Promise<'source' | 'target'> {
     if (source.kind === 'disk' && target.kind === 'disk') {
-      // copyFile reports the source path whichever side failed, so decide by the error code.
-      if (error?.code === 'ENOENT') {
-        return 'source';
-      }
-      if (error?.code === 'EACCES' || error?.code === 'EPERM') {
-        const readable = await fsPromises.access(source.absolutePath, fs.constants.R_OK).then(() => true, () => false);
+      if (error?.path === source.absolutePath) return 'source';
+      if (['ENOENT', 'EACCES', 'EPERM'].includes(error?.code)) {
+        const readable = await this.diskFileService.statMedia(source.absolutePath).then(stat => stat !== null, () => false);
         return readable ? 'target' : 'source';
       }
       return 'target';
