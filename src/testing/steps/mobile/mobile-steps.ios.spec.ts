@@ -110,9 +110,10 @@ describe("mobile steps on iOS", () => {
     it("passes grantPermissions through", async () => {
       const { run, runCommand } = await setup();
       await run("mobile.launch", { clearData: true, grantPermissions: false });
-      expect(runCommand).not.toHaveBeenCalled();
+      // Only the simulator keychain reset: no permission grant.
+      expect(runCommand.mock.calls.map((c: any[]) => c[1][1])).toEqual(["keychain"]);
       await run("mobile.launch", { clearData: true });
-      expect(runCommand).toHaveBeenCalledTimes(1);
+      expect(runCommand.mock.calls.map((c: any[]) => c[1][1])).toEqual(["keychain", "keychain", "privacy"]);
     });
 
     it("rejects a grantPermissions that is not a boolean", async () => {

@@ -54,7 +54,7 @@ export type SetupScope = "run" | "scenario";
 export interface SetupSpec {
   id: string;
   name: string;
-  type: "ui" | "api" | "mixed";
+  type: "ui" | "api" | "mixed" | "mobile";
   /**
    * @deprecated Ignored: every setup is shared, and a stored `scope` is never an error. For a private copy of a setup,
    * a scenario uses `restoreFrom: { setup, fresh: true }`.
@@ -63,7 +63,7 @@ export interface SetupSpec {
   /** Parent setup whose state is restored before these steps run. */
   from?: string;
   steps: StepBlock[];
-  /** Check-only steps proving a restored state works. Required for ui and mixed. First step must be ui.goto. */
+  /** Check-only steps proving a restored state works. Required for ui, mixed and mobile. First step of a ui or mixed setup must be ui.goto. */
   ready?: StepBlock[];
   /** saveAs names from `steps` that consumers can read as ${res:<name>}. */
   exports?: string[];

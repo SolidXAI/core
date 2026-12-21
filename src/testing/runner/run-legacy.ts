@@ -2,27 +2,15 @@ import type { Reporter } from "../reporter/reporter.types";
 import type { TestingMetadata, TestingDataRecord, ScenarioSpec, SetupSpec } from "../contracts/testing-metadata.types";
 import type { ApiAdapterOptions } from "../adapters/api/api.types";
 import type { PlaywrightAdapterOptions } from "../adapters/ui/ui.types";
-import type { MobileAdapterOptions } from "../adapters/mobile/mobile.types";
 import { ApiAdapter } from "../adapters/api/api-adapter";
-import { MobileAdapter } from "../adapters/mobile/mobile-adapter";
 import { createDefaultStepRegistry } from "../runtime/default-registry";
 import { SimpleResourceStore } from "../core/resource-store";
 import { RandomDataRegistry } from "../core/random-data";
 import { SpecRegistry } from "../core/spec-registry";
-import { TestingEngine, type ScenarioSetup } from "../core/testing-engine";
+import { TestingEngine } from "../core/testing-engine";
 import { filterScenarios } from "./scenario-filter";
-import { buildTestDataIndex, finishMedia, resolveSecretsByScenario, type RunnerOptions } from "./run-shared";
-import { planMobileSetup, splitResetScenario, type MobileSessionState } from "./mobile-session";
-import {
-  cleanStartProblem,
-  ensureMobileStarted,
-  ensureUiStarted,
-  mobileScenarioProblem,
-  scenarioNeedsMobile,
-  scenarioNeedsUi,
-  startsWithCleanApp,
-  withoutLeadingClear,
-} from "./lifecycle";
+import { buildTestDataIndex, createCloseOnCancel, finishMedia, resolveSecretsByScenario, splitResetScenario, type RunnerOptions } from "./run-shared";
+import { ensureUiStarted, scenarioNeedsMobile, scenarioNeedsUi } from "./lifecycle";
 import { ensureChromiumInstalled } from "../adapters/ui/browser-provisioner";
 import { RunCanceledError } from "./run-cancellation";
 import { ConsoleReporter } from "../reporter/console-reporter";
@@ -126,33 +114,20 @@ export async function runLegacy(opts: RunnerOptions): Promise<void> {
   const api = new ApiAdapter(opts.api);
   const { PlaywrightAdapter } = await import("../adapters/ui/playwright-adapter");
   const ui = new PlaywrightAdapter(opts.ui);
-  const mobile = opts.mobile ? new MobileAdapter(opts.mobile) : undefined;
   const randomData = new RandomDataRegistry();
-  const ctxBase = { resources, randomData, reporter, api, ui, mobile, specRegistry, testData, env: opts.env, options: opts.options };
+  const ctxBase = { resources, randomData, reporter, api, ui, specRegistry, testData, env: opts.env, options: opts.options };
   const uiStarted = { value: false };
-  const mobileStarted = { value: false };
+  const mobileStarted = { value: false }; // never set: the legacy runner does not run mobile scenarios
   let passed = 0;
   let failed = 0;
   let skipped = 0;
   let runError: unknown;
   const outcomes = new Map<string, "passed" | "failed" | "skipped">();
   const savedSessions = new Map<string, StorageState>();
-  const mobileState: MobileSessionState = {};
   // When the run is canceled, close what it opened right away rather than waiting for the step in flight, so a
   // headed browser window goes away. The `finally` below skips closing them a second time.
-  let uiClosedOnCancel = false;
-  let mobileClosedOnCancel = false;
-  const closeOnCancel = () => {
-    if (uiStarted.value) {
-      uiClosedOnCancel = true;
-      void ui.stop({ keepVideo: false }).catch(() => undefined);
-    }
-    if (mobile && mobileStarted.value) {
-      mobileClosedOnCancel = true;
-      void mobile.stop({ keepVideo: false }).catch(() => undefined);
-    }
-  };
-  opts.signal?.addEventListener("abort", closeOnCancel, { once: true });
+  const cancel = createCloseOnCancel({ ui, uiStarted, mobileStarted });
+  opts.signal?.addEventListener("abort", cancel.close, { once: true });
   const throwIfCanceled = () => {
     if (opts.signal?.aborted) throw new RunCanceledError();
   };
@@ -181,20 +156,14 @@ export async function runLegacy(opts: RunnerOptions): Promise<void> {
         reporter.onScenarioSkipped?.(scenario, { reason: "dependency_failed", dependency: String(blockedBy) });
       }
     }
-    // Checked inside the try so a bad mobile setup still reports run.end.
+    // Checked inside the try so it still reports run.end. Mobile scenarios run only on the independent runner.
     for (const scenario of scenarios) {
-      const problem = mobileScenarioProblem(scenario);
-      if (problem) throw new Error(problem);
-      if (scenarioNeedsMobile(scenario) && !opts.mobile) {
+      if (scenarioNeedsMobile(scenario)) {
         throw new Error(
-          `Scenario "${scenario.id}" is a mobile scenario but the run has no mobile options (device and app). Start it from Test Hub, or pass RunnerOptions.mobile.`,
+          `Scenario "${scenario.id}" is a mobile scenario, which the legacy runner (SOLIDX_TEST_RUNNER=legacy) does not run. Unset SOLIDX_TEST_RUNNER to run it.`,
         );
       }
     }
-    // An iOS device with no build cannot clear an app's data: say so now, naming the scenarios, not at their first step.
-    const noReinstall = !!mobile && !mobile.canReinstall;
-    const cleanProblem = cleanStartProblem(scenarios, { noReinstall }, resetScenario);
-    if (cleanProblem) throw new Error(cleanProblem);
 
     // One query for the whole run, after onRunStart so a failure here still reports
     // run.end. Keys that do not resolve are not fatal — they surface at the step that
@@ -232,58 +201,15 @@ export async function runLegacy(opts: RunnerOptions): Promise<void> {
           }
         }
       }
-      let setup: ScenarioSetup[] = [];
-      // On an iOS device that cannot clear data, a scenario that starts clean is started by the reset scenario instead, and its
-      // own first step only relaunches the app.
-      const cleanFirst = !!mobile && !mobile.canReinstall && scenarioNeedsMobile(scenario) && startsWithCleanApp(scenario);
-      if (scenarioNeedsMobile(scenario)) {
-        await ensureMobileStarted(ctxBase, mobileStarted);
-        if ((dependencyMode || cleanFirst) && mobile) {
-          try {
-            setup = planMobileSetup({
-              scenario: cleanFirst && (scenario.session ?? "shared") === "shared" ? { ...scenario, session: "fresh" } : scenario,
-              noReinstall: !mobile.canReinstall,
-              byId: scenarioById,
-              reset: resetScenario,
-              state: mobileState,
-              secretsOf: (id) => secretsByScenario.get(id),
-            });
-          } catch (error) {
-            reporter.onScenarioStart(scenario);
-            reporter.onScenarioEnd(scenario, { ok: false, error, durationMs: 0 });
-            failed += 1;
-            runError = error;
-            outcomes.set(scenario.id, "failed");
-            if (opts.failFast !== false) throw error;
-            continue;
-          }
-        }
-        // What the app is left in is only known for a producer that passes; anything else may have changed it.
-        mobileState.loggedInBy = undefined;
-      }
       try {
-        await engine.runScenario(
-          cleanFirst ? withoutLeadingClear(scenario) : scenario,
-          {
-            ...ctxBase,
-            secrets: secretsByScenario.get(scenario.id),
-          },
-          setup,
-        );
+        await engine.runScenario(scenario, {
+          ...ctxBase,
+          secrets: secretsByScenario.get(scenario.id),
+        });
         passed += 1;
         outcomes.set(scenario.id, "passed");
         if (scenario.saveSession && uiStarted.value) {
           savedSessions.set(scenario.id, await ui.storageState());
-        }
-        if (scenario.saveSession && scenarioNeedsMobile(scenario)) {
-          mobileState.loggedInBy = scenario.id;
-        }
-        if (scenarioNeedsMobile(scenario)) {
-          // Where the app was last brought to a restore source's state. A scenario that sets no session leaves this as it was:
-          // the next restore checks the device before it trusts it.
-          if (scenario.saveSession) mobileState.mayBeIn = scenario.id;
-          else if (scenario.session === "restore") mobileState.mayBeIn = sessionSourceFor(scenario, scenarioById);
-          else if (scenario.session === "fresh") mobileState.mayBeIn = undefined;
         }
       } catch (error) {
         failed += 1;
@@ -310,19 +236,18 @@ export async function runLegacy(opts: RunnerOptions): Promise<void> {
       ...(dependencyMode || skipped > 0 ? { skipped } : {}),
       durationMs: Date.now() - startedAt,
     });
-    opts.signal?.removeEventListener("abort", closeOnCancel);
+    opts.signal?.removeEventListener("abort", cancel.close);
     await finishMedia({
       opts,
       reporter,
       ui,
-      mobile,
       scenarios,
       outcomes,
       runError,
       uiStarted,
       mobileStarted,
-      uiClosedOnCancel,
-      mobileClosedOnCancel,
+      uiClosedOnCancel: cancel.uiClosed,
+      mobileClosedOnCancel: cancel.mobileClosed,
     });
   }
 }

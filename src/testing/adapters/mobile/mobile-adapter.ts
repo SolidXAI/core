@@ -44,6 +44,8 @@ function defaultRunCommand(file: string, args: string[]): Promise<void> {
 }
 
 const ELEMENT_POLL_MS = 500;
+const ACTIVATE_AFTER_INSTALL_ATTEMPTS = 5;
+const ACTIVATE_AFTER_INSTALL_WAIT_MS = 2000;
 
 const realClock: MobileClock = {
   now: () => Date.now(),
@@ -346,7 +348,8 @@ export class MobileAdapter {
       await this.grantPermissions();
     }
     this.launchedOnce = true;
-    await driver.execute("mobile: activateApp", idArg);
+    if (opts.clearData && this.ios) await this.activateAfterInstall(idArg);
+    else await driver.execute("mobile: activateApp", idArg);
 
     // Android gives a starting app about ten seconds to attach and kills it otherwise, which is likely on a device that
     // has only just booted or is short of memory. The app then reads "not running", so start it again a few times.
@@ -384,6 +387,24 @@ export class MobileAdapter {
     }
   }
 
+  /**
+   * Right after an install, an iPhone can still answer "unknown to FrontBoard" for the app it just installed: its home screen has
+   * not registered it yet. That clears within a few seconds, so activating again is enough. Any other failure is thrown at once.
+   */
+  private async activateAfterInstall(idArg: Record<string, string>): Promise<void> {
+    const driver = this.getDriver();
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await driver.execute("mobile: activateApp", idArg);
+        return;
+      } catch (error: any) {
+        const unregistered = /unknown to FrontBoard|FBSOpenApplication/i.test(String(error?.message ?? error));
+        if (!unregistered || attempt >= ACTIVATE_AFTER_INSTALL_ATTEMPTS) throw error;
+        await this.clock.sleep(ACTIVATE_AFTER_INSTALL_WAIT_MS);
+      }
+    }
+  }
+
   async terminate(): Promise<void> {
     await this.getDriver().execute("mobile: terminateApp", appIdArg(this.opts));
   }
@@ -394,6 +415,18 @@ export class MobileAdapter {
     const appPath = this.opts.appPath;
     if (!appPath) {
       throw new Error(CLEAR_DATA_NEEDS_BUILD);
+    }
+    // iOS keeps an app's credentials in the keychain across a reinstall, so a simulator's keychain is reset first (DM5).
+    // A failure fails the clean start: continuing would leave the app signed in.
+    // An adapter attached to a driver someone else opened (authoring) has only a placeholder device id, so it cannot reset.
+    if (this.opts.simulator && !this.attached) {
+      const { udid } = this.opts;
+      if (!SIMULATOR_ID_RE.test(udid)) throw new Error(`Could not reset the simulator keychain: "${udid}" is not a simulator id.`);
+      try {
+        await (this.opts.runCommand ?? defaultRunCommand)("xcrun", ["simctl", "keychain", udid, "reset"]);
+      } catch (error: any) {
+        throw new Error(`Could not reset the simulator keychain for a clean start: ${String(error?.message ?? error).split("\n")[0]}`);
+      }
     }
     try {
       await driver.execute("mobile: removeApp", { bundleId: this.opts.appPackage });
