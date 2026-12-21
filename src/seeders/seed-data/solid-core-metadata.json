@@ -13325,7 +13325,6 @@
         "AgentProviderController.getProviderModels",
         "AgentProviderController.getProviderSettings",
         "AgentProviderController.getProviderInstall",
-        "AgentProviderController.getProviderCredentials",
         "AgentEventController.findMany",
         "AgentEventController.findOne",
         "AgentEventController.uploadAttachments",

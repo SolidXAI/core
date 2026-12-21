@@ -411,16 +411,6 @@ const getSolidCoreSettings = (isProd: boolean) =>
       level: SettingLevel.SystemEnv,
     },
     {
-      // API keys and sign-in method of the CLI providers AgentHub runs (Claude, Codex, ...), set on AgentHub's
-      // Providers page. AgentHub writes the row itself, encrypted with APP_ENCRYPTION_KEY like other encrypted settings.
-      // SystemEnv keeps it out of the settings screen, out of the settings API, and stops PUT /settings/bulk changing it.
-      moduleName: "solid-core",
-      key: "agentHubProviderCredentials",
-      value: null,
-      level: SettingLevel.SystemEnv,
-      encrypted: true,
-    },
-    {
       moduleName: "solid-core",
       key: "mcpEnabled",
       value: process.env.MCP_ENABLED || false,

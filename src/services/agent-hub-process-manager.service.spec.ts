@@ -40,13 +40,5 @@ describe('AgentHub integration enablement', () => {
             { Authorization: 'Bearer jwt' },
             { Authorization: 'Bearer legacy' },
         ]);
-
-        request.mockClear();
-        await service.getProviderCredentials({ 'solidx-api-key': 'k-123' }, 'opencode');
-        await service.saveProviderCredentials({ Authorization: 'Bearer jwt' }, 'codex', { method: 'api_key', keys: { OPENAI_API_KEY: 'sk-1' } });
-        expect(request.mock.calls.map(([args]) => ({ method: args.method, url: args.url, headers: args.headers, data: args.data }))).toEqual([
-            { method: 'GET', url: 'https://hub.example/api/providers/opencode/credentials', headers: { 'solidx-api-key': 'k-123' }, data: undefined },
-            { method: 'PUT', url: 'https://hub.example/api/providers/codex/credentials', headers: { Authorization: 'Bearer jwt' }, data: { method: 'api_key', keys: { OPENAI_API_KEY: 'sk-1' } } },
-        ]);
     });
 });

@@ -84,17 +84,6 @@ export class AgentHubProcessManagerService {
     return this.request('PUT', `/api/providers/${encodeURIComponent(providerId)}/settings`, credential, settings);
   }
 
-  /** How a provider signs in (its account, or API keys) and a masked hint of each saved key: never the key itself. */
-  getProviderCredentials(credential: ManagerCredential, providerId: string): Promise<any> {
-    return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}/credentials`, credential);
-  }
-
-  /** AgentHub keeps the keys encrypted in ss_setting and refuses this unless the caller is an AgentHub admin. */
-  saveProviderCredentials(credential: ManagerCredential, providerId: string,
-                          change: { method?: 'account' | 'api_key'; keys?: Record<string, string | null> }): Promise<any> {
-    return this.request('PUT', `/api/providers/${encodeURIComponent(providerId)}/credentials`, credential, change);
-  }
-
   getProviderInstall(credential: ManagerCredential, providerId: string): Promise<any> {
     return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}/install`, credential);
   }
