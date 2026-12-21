@@ -40,7 +40,7 @@ export class AgentJob extends CommonEntity {
     @Column({ type: "integer", default: 0 })
     attempts: number = 0;
 
-    @Column({ type: "text", nullable: true })
+    @Column({ type: "varchar", length: 255, nullable: true })
     idempotencyKey: string;
 
     // Optional reference supplied by the host application to tag this record.
