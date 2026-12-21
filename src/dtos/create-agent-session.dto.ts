@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsInt } from 'class-validator';
 import { IsOptional } from 'class-validator';
-import { IsString, IsNotEmpty, IsJSON, IsNumber, IsDate, ValidateNested, IsArray, IsIn } from 'class-validator';
+import { IsString, IsNotEmpty, IsJSON, IsNumber, IsDate, ValidateNested, IsArray, IsIn, ValidateIf } from 'class-validator';
 import { Type } from 'class-transformer';
 import { UpdateAgentJobDto } from './update-agent-job.dto';
 import { UpdateAgentEventDto } from './update-agent-event.dto';
@@ -36,11 +36,11 @@ export class CreateAgentSessionDto {
     @ApiProperty({ description: "Original session entry point. Use api or webhook for the background jobs inbox." })
     trigger: string;
 
-    @IsOptional()
+    @ValidateIf((_object, value) => value !== undefined)
     @IsString()
-    @IsIn(["solidx", "agentHub"])
-    @ApiProperty({ enum: ["solidx", "agentHub"], required: false })
-    runtime: "solidx" | "agentHub";
+    @IsIn(["agentHub"])
+    @ApiProperty({ enum: ["agentHub"], required: false })
+    runtime: "agentHub" = "agentHub";
 
     @IsOptional()
     @IsInt()

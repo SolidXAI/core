@@ -1,9 +1,14 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsBoolean, IsNotEmpty } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsBoolean, IsOptional } from 'class-validator';
 
 export class UpdateApiKeyDto {
-    @ApiProperty({ example: true })
+    @ApiPropertyOptional()
     @IsBoolean()
-    @IsNotEmpty()
-    isActive: boolean;
+    @IsOptional()
+    isActive?: boolean;
+
+    @ApiPropertyOptional()
+    @IsBoolean()
+    @IsOptional()
+    isDefault?: boolean;
 }

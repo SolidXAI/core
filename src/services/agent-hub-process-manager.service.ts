@@ -11,6 +11,10 @@ export class AgentHubProcessManagerService {
   ) {}
 
   private getBaseUrl(): string {
+    const enabled = this.settingService.getConfigValue<any>('solidxAgentHubEnabled');
+    if (enabled !== true && enabled !== 'true') {
+      throw new ServiceUnavailableException('AgentHub integration is disabled.');
+    }
     const configured = this.settingService.getConfigValue<any>('solidxAgentHubBackendUrl');
     if (typeof configured !== 'string' || !configured.trim()) {
       throw new ServiceUnavailableException('AgentHub manager URL is not configured.');
