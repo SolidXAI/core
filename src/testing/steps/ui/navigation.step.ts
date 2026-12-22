@@ -3,7 +3,13 @@ import type { OpStep } from "../../contracts/testing-metadata.types";
 import { StepRegistry } from "../../core/step-registry";
 import { recordStepData } from "../../core/step-data";
 
-type GotoInput = { url: string; timeoutMs?: number };
+export type GotoWaitUntil = "load" | "domcontentloaded" | "networkidle" | "commit";
+const GOTO_WAIT_UNTIL: readonly string[] = ["load", "domcontentloaded", "networkidle", "commit"];
+
+/** How long `ui.goto` waits for the network to go idle after the load event, when `waitUntil` is not given. */
+export const GOTO_NETWORK_IDLE_WAIT_MS = 5000;
+
+type GotoInput = { url: string; timeoutMs?: number; waitUntil?: GotoWaitUntil };
 type ExpectUrlInput = { equals?: string; contains?: string; timeoutMs?: number };
 type NewTabInput = { url?: string; timeoutMs?: number };
 type SwitchTabInput = { index: number };
@@ -24,9 +30,27 @@ export function registerNavigationSteps(registry: StepRegistry): void {
       throw new Error('Missing "url" in step.with for op "ui.goto"');
     }
     const url = ctx.ui?.resolveUrl(input.url) ?? input.url;
+    if (input.waitUntil !== undefined && !GOTO_WAIT_UNTIL.includes(input.waitUntil)) {
+      throw new Error(
+        `Invalid "waitUntil" "${String(input.waitUntil)}" in step.with for op "ui.goto": use one of ${GOTO_WAIT_UNTIL.join(", ")}`,
+      );
+    }
+    const timeout = ctx.ui?.resolveNavigationTimeout(input.timeoutMs);
     await page.goto(url, {
-      timeout: ctx.ui?.resolveNavigationTimeout(input.timeoutMs),
+      timeout,
+      ...(input.waitUntil ? { waitUntil: input.waitUntil } : {}),
     });
+    // The load event can fire before the page's scripts respond (a dev server compiling on its first request), so a
+    // click straight after it can land on a dead page. Unless the step chose its own `waitUntil`, also wait briefly for
+    // the network to go idle. A page that never idles (long-polling, websockets) is fine: the wait ends and the step passes.
+    if (!input.waitUntil) {
+      const idleWaitMs = typeof timeout === "number" ? Math.min(GOTO_NETWORK_IDLE_WAIT_MS, timeout) : GOTO_NETWORK_IDLE_WAIT_MS;
+      try {
+        await page.waitForLoadState("networkidle", { timeout: idleWaitMs });
+      } catch {
+        // Never fail the step because the network did not idle.
+      }
+    }
   });
 
   registry.register("ui.expectUrl", async (ctx: TestContext, step: OpStep) => {
