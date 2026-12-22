@@ -56,10 +56,10 @@ export class UpdateAgentRegistryDto {
     @ApiProperty()
     reasoningModelKey: string;
 
-    @IsNotEmpty()
+    // May be empty: an agent that runs on a CLI provider has no fast model (its reasoningModelKey names the CLI).
     @IsOptional()
     @IsString()
-    @ApiProperty()
+    @ApiProperty({ required: false })
     fastModelKey: string;
 
     @IsNotEmpty()

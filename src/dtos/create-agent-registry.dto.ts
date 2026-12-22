@@ -47,9 +47,10 @@ export class CreateAgentRegistryDto {
     @ApiProperty()
     reasoningModelKey: string;
 
-    @IsNotEmpty()
+    // Optional for an agent that runs on a CLI provider (its reasoningModelKey names the CLI, e.g. "codex:gpt-5.5").
+    @IsOptional()
     @IsString()
-    @ApiProperty()
+    @ApiProperty({ required: false })
     fastModelKey: string;
 
     @IsNotEmpty()
