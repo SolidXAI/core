@@ -5,6 +5,7 @@ import { normalizeBlock } from "./normalize-steps";
 import { StepRegistry } from "./step-registry";
 import { scenarioNeedsMobile } from "../runner/lifecycle";
 import { withTimeout } from "./timeout";
+import { MAX_RUN_RETRIES } from "../runner/resolve-retries";
 
 /**
  * Path of a step inside `scenario.steps`, matching the file layout so a consumer can
@@ -52,7 +53,7 @@ const SLOW_CALL_REPORT_MS = 2000;
 
 export class TestingEngine {
   private readonly registry: StepRegistry;
-  private readonly defaults?: { timeoutMs?: number; retries?: number };
+  private readonly defaults?: { timeoutMs?: number; retries?: number; retriesOverride?: boolean };
   private readonly shouldRetry?: (error: unknown) => boolean;
 
   /**
@@ -61,7 +62,7 @@ export class TestingEngine {
    */
   constructor(
     registry: StepRegistry,
-    defaults?: { timeoutMs?: number; retries?: number },
+    defaults?: { timeoutMs?: number; retries?: number; retriesOverride?: boolean },
     shouldRetry?: (error: unknown) => boolean,
   ) {
     this.registry = registry;
@@ -80,7 +81,10 @@ export class TestingEngine {
     setup: ScenarioSetup[] = [],
     beforeRetry?: (attempt: number) => Promise<Omit<TestContext, "scenarioId" | "scenarioType" | "params">>,
   ): Promise<void> {
-    const retries = scenario.retries ?? this.defaults?.retries ?? 0;
+    // A retries value set for the whole run (retriesOverride) wins over the scenario's own; a scenario's own is capped at 3.
+    const retries = this.defaults?.retriesOverride && this.defaults.retries !== undefined
+      ? this.defaults.retries
+      : Math.min(MAX_RUN_RETRIES, scenario.retries ?? this.defaults?.retries ?? 0);
     const maxAttempts = Math.max(0, retries) + 1;
     const scenarioTimeoutMs =
       scenario.timeoutMs ?? this.defaults?.timeoutMs;

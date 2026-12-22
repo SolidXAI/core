@@ -7,7 +7,7 @@ import { SimpleResourceStore } from "./resource-store";
 import { StepRegistry } from "./step-registry";
 import { TestingEngine } from "./testing-engine";
 
-function build(failTimes: number, defaults?: { retries?: number }, shouldRetry?: (e: unknown) => boolean) {
+function build(failTimes: number, defaults?: { retries?: number; retriesOverride?: boolean }, shouldRetry?: (e: unknown) => boolean) {
   let calls = 0;
   const registry = new StepRegistry();
   registry.register("test.flaky", async () => {
@@ -80,5 +80,14 @@ describe("TestingEngine scenario retries", () => {
     expect(ends[0]).toMatchObject({ willRetry: true });
     expect(ends[1]).toMatchObject({ ok: false });
     expect(ends[1].willRetry).toBeUndefined();
+  });
+
+  it("a retries value set for the run wins over the scenario's own, and a scenario's own is capped at 3", async () => {
+    const a = build(1, { retries: 0, retriesOverride: true });
+    await expect(a.engine.runScenario({ ...a.scenario, retries: 2 }, a.ctx as any)).rejects.toBeDefined();
+    expect(a.calls()).toBe(1);
+    const b = build(10, {});
+    await expect(b.engine.runScenario({ ...b.scenario, retries: 9 }, b.ctx as any)).rejects.toBeDefined();
+    expect(b.calls()).toBe(4);
   });
 });

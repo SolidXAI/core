@@ -135,7 +135,7 @@ export class TestRunQueueSubscriberDatabase extends DatabaseSubscriber<TestRunJo
                 mobile: p.mobile ? toMobileAdapterOptions(p.mobile, { recordVideo: p.recordVideo, capture: p.capture, healing: p.healing }) : undefined,
                 options: { printApiLogs: p.printApiLogs ?? true },
                 failFast: p.failFast,
-                defaults: { retries: resolveRunRetries(p.retries) },
+                defaults: { retries: resolveRunRetries(p.retries), retriesOverride: p.retries !== undefined && p.retries !== null && (p.retries as unknown) !== '' },
                 keepVideo: p.keepVideo,
                 externalRunId: p.externalRunId,
                 resolveSecrets: (keys) => resolveWithAliases(keys, p.secretAliases, (names) => this.secretService.resolveAvailable(names)),
