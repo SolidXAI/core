@@ -16,7 +16,7 @@ import { MediaMigrationJob } from 'src/entities/media-migration-job.entity';
 import { MediaStorageProviderMetadata } from 'src/entities/media-storage-provider-metadata.entity';
 import { ModelMetadata } from 'src/entities/model-metadata.entity';
 import { FieldMetadata } from 'src/entities/field-metadata.entity';
-import { DiskFileService, S3FileService } from 'src/services/file';
+import { AzureBlobFileService, DiskFileService, S3FileService } from 'src/services/file';
 import { MediaMigrationRunnerService } from './media-migration-runner.service';
 import { MediaMigrationService } from './media-migration.service';
 import { MediaTransferService } from './media-transfer.service';
@@ -60,7 +60,7 @@ describeIfDb('media migration end to end', () => {
     await ds.synchronize(true);
 
     const config = { get: () => undefined } as any;
-    const transfer = new MediaTransferService(new DiskFileService(), new S3FileService());
+    const transfer = new MediaTransferService(new DiskFileService(), new S3FileService(), new AzureBlobFileService());
     runner = new MediaMigrationRunnerService(ds, transfer, config);
     publisher = { publish: jest.fn(async () => 'message-id') };
     service = new MediaMigrationService(ds, transfer, config, publisher as any);

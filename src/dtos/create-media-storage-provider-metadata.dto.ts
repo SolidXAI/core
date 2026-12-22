@@ -16,12 +16,12 @@ export class CreateMediaStorageProviderMetadataDto {
     @IsEnum(MediaStorageProviderType)
     readonly type: MediaStorageProviderType;
 
-    // region
+    // region (aws-s3 only; unused by azure-blob-storage)
     @IsString()
     @IsOptional()
     readonly region: string;
 
-    // bucketName
+    // bucketName: the bucket for aws-s3, the container for azure-blob-storage
     @IsString()
     @IsOptional()
     readonly bucketName: string;

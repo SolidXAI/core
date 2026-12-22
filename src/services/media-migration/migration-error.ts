@@ -12,6 +12,7 @@ export type MigrationErrorCode =
   | 'INVALID_FILE_KEY'
   | 'DELETE_DENIED'
   | 'S3_CREDENTIALS_MISSING'
+  | 'AZURE_CREDENTIALS_MISSING'
   | 'ROW_DELETED_DURING_MIGRATION'
   | 'UNKNOWN';
 
@@ -27,7 +28,7 @@ export type StorageRole = 'source' | 'target';
 export type StorageOperation = 'read' | 'write' | 'delete';
 
 /**
- * Turns a failure from the disk or S3 layer into a MigrationError.
+ * Turns a failure from the disk, S3 or Azure layer into a MigrationError.
  * `role` decides whether a permission error means the source could not be read or the
  * target could not be written (or, for operation "delete", that deleting is not allowed).
  * `subject` is a readable description of the file or bucket.
@@ -52,12 +53,23 @@ export function toMigrationError(
       error,
     );
   }
+  if (message === ERROR_MESSAGES.AZURE_STORAGE_NOT_CONFIGURED || err?.name === 'CredentialUnavailableError') {
+    return new MigrationError(
+      'AZURE_CREDENTIALS_MISSING',
+      'Azure Blob Storage is not configured. Set AZURE_STORAGE_CONNECTION_STRING, or AZURE_STORAGE_ACCOUNT_NAME with AZURE_STORAGE_ACCOUNT_KEY or an Azure identity, to migrate to or from Azure.',
+      error,
+    );
+  }
+  if (err?.code === 'ContainerNotFound') {
+    return new MigrationError('BUCKET_NOT_FOUND', `Container for ${subject} does not exist. Check the provider's bucketName.`, error);
+  }
   if (err?.name === 'NoSuchBucket') {
     return new MigrationError('BUCKET_NOT_FOUND', `Bucket for ${subject} does not exist. Check the bucket name and region.`, error);
   }
-  if (err?.name === 'AccessDenied' || err?.$metadata?.httpStatusCode === 403 || err?.code === 'EACCES') {
+  const azureAccessDenied = err?.statusCode === 403 || err?.code === 'AuthorizationPermissionMismatch' || err?.code === 'AuthorizationFailure';
+  if (err?.name === 'AccessDenied' || err?.$metadata?.httpStatusCode === 403 || err?.code === 'EACCES' || azureAccessDenied) {
     if (operation === 'delete') {
-      return new MigrationError('DELETE_DENIED', `Cannot delete ${subject}: access denied. Check the provider's permissions allow deleting files (for S3, s3:DeleteObject).`, error);
+      return new MigrationError('DELETE_DENIED', `Cannot delete ${subject}: access denied. Check the provider's permissions allow deleting files (for S3, s3:DeleteObject; for Azure, the Storage Blob Data Contributor role).`, error);
     }
     return role === 'source'
       ? new MigrationError('SOURCE_READ_DENIED', `Cannot read ${subject}: access denied. Check the permissions for the source provider.`, error)

@@ -199,9 +199,11 @@ import { EmailTemplateService } from "./services/email-template.service";
 import {
   DiskFileService,
   S3FileService,
+  AzureBlobFileService,
   FileServiceFactory,
   DiskStoragePathBuilder,
   S3StoragePathBuilder,
+  AzureStoragePathBuilder,
   StoragePathBuilderFactory,
 } from "./services/file";
 import { HashingService } from "./services/hashing.service";
@@ -379,6 +381,7 @@ import { ImportTransactionErrorLogService } from './services/import-transaction-
 import { ImportTransactionService } from './services/import-transaction.service';
 import { LocaleService } from './services/locale.service';
 import { FileS3StorageProvider } from './services/mediaStorageProviders/file-s3-storage-provider';
+import { FileAzureBlobStorageProvider } from './services/mediaStorageProviders/file-azure-blob-storage-provider';
 import { FileStorageProvider } from './services/mediaStorageProviders/file-storage-provider';
 import { PollerService } from './services/poller.service';
 import { PublisherFactory } from './services/queues/publisher-factory.service';
@@ -842,9 +845,11 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     MetadataScanner,
     DiskFileService,
     S3FileService,
+    AzureBlobFileService,
     FileServiceFactory,
     DiskStoragePathBuilder,
     S3StoragePathBuilder,
+    AzureStoragePathBuilder,
     StoragePathBuilderFactory,
     TextractService,
     SolidRegistry,
@@ -1006,6 +1011,7 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     MqDashboardRecentFailuresProvider,
     FileStorageProvider,
     FileS3StorageProvider,
+    FileAzureBlobStorageProvider,
     MediaRepository,
     ViewMetadataSubsciber,
     AgentRegistrySubscriber,
@@ -1209,9 +1215,11 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     FieldMetadataService,
     DiskFileService,
     S3FileService,
+    AzureBlobFileService,
     FileServiceFactory,
     DiskStoragePathBuilder,
     S3StoragePathBuilder,
+    AzureStoragePathBuilder,
     StoragePathBuilderFactory,
     HttpModule,
     ImportTransactionService,

@@ -34,12 +34,6 @@ describe("validateIndependent", () => {
     expect([...result.scenarioErrors]).toEqual([]);
   });
 
-  it("skips mobile scenarios", () => {
-    const mobile = scn("mobile-login", { type: "mobile", session: "shared", saveSession: true, steps: [CLICK] });
-    const result = validateIndependent([mobile], []);
-    expect(result.scenarioErrors.size).toBe(0);
-  });
-
   it("flags a setup id shared with another setup", () => {
     const result = validateIndependent([], [setup("auth-default"), setup("auth-default")]);
     expect(result.setupErrors.get("auth-default")).toBe('Setup "auth-default" has the same id as another scenario or setup');
@@ -154,15 +148,93 @@ describe("validateIndependent", () => {
     expect(result.scenarioErrors.has("d")).toBe(false);
   });
 
-  it("never reports errors for mobile scenarios, even with a scenario restoreFrom, bad dependsOn or no goto", () => {
-    const result = validateIndependent(
-      [
-        scn("m1", { type: "mobile", steps: [CLICK], restoreFrom: "m2", dependsOn: ["m2"] } as any),
-        scn("m2", { type: "mobile", steps: [CLICK], dependsOn: ["m1"], session: "restore" }),
-      ],
-      [],
-    );
-    expect(result.scenarioErrors.size).toBe(0);
+  describe("mobile", () => {
+    const TAP = { when: { op: "mobile.tap", with: { locator: { by: "accessibilityId", value: "x" } } } };
+    const LAUNCH_CLEAR = { given: { op: "mobile.launch", with: { clearData: true } } };
+    const READY = { then: { op: "mobile.expectVisible", with: { locator: { by: "accessibilityId", value: "home" } } } };
+    const msetup = (id: string, extra: Partial<SetupSpec> = {}) =>
+      setup(id, { type: "mobile", steps: [TAP], ready: [READY], ...extra } as any);
+    const mscn = (id: string, extra: Partial<ScenarioSpec> = {}) => scn(id, { type: "mobile", steps: [TAP], ...extra } as any);
+
+    it("accepts a valid mobile scenario with a mobile setup chain, and session fresh", () => {
+      const result = validateIndependent(
+        [mscn("m1", { restoreFrom: "child", session: "fresh" }), mscn("m2", { dependsOn: ["m1"] })],
+        [msetup("auth-default"), msetup("child", { from: "auth-default" })],
+      );
+      expect([...result.setupErrors]).toEqual([]);
+      expect([...result.scenarioErrors]).toEqual([]);
+    });
+
+    it("rejects forbidden session fields, a scenario restoreFrom and bad dependsOn", () => {
+      const result = validateIndependent(
+        [
+          mscn("a", { session: "shared" }),
+          mscn("b", { session: "restore" }),
+          mscn("c", { saveSession: true }),
+          mscn("d", { restoreFrom: "a" }),
+          mscn("e", { dependsOn: ["ghost"] }),
+          mscn("f", { dependsOn: ["g"] }),
+          mscn("g", { dependsOn: ["f"] }),
+        ],
+        [],
+      );
+      expect(result.scenarioErrors.get("a")).toBe('Scenario "a": session "shared" is not allowed for mobile scenarios; run the migration');
+      expect(result.scenarioErrors.get("b")).toBe('Scenario "b": session "restore" is not allowed for mobile scenarios; run the migration');
+      expect(result.scenarioErrors.get("c")).toBe('Scenario "c": saveSession is not allowed for mobile scenarios; run the migration');
+      expect(result.scenarioErrors.get("d")).toBe('Scenario "d": restoreFrom must name a setup; run the migration ("a" is a scenario)');
+      expect(result.scenarioErrors.get("e")).toBe('Scenario "e" depends on unknown scenario "ghost"');
+      expect(result.scenarioErrors.get("f")).toBe('Scenario "f" is part of a dependsOn cycle: f → g → f');
+    });
+
+    it("requires a mobile setup to have ready steps and only mobile or util ops", () => {
+      const result = validateIndependent(
+        [],
+        [
+          msetup("no-ready", { ready: [] }),
+          msetup("ui-step", { steps: [CLICK] }),
+          msetup("ui-ready", { ready: [GOTO] }),
+          msetup("util-ok", { steps: [{ given: { op: "util.wait", with: { ms: 1 } } }, TAP] } as any),
+        ],
+      );
+      expect(result.setupErrors.get("no-ready")).toBe('Setup "no-ready" needs ready steps (mobile setups)');
+      expect(result.setupErrors.get("ui-step")).toBe('Setup "ui-step": a mobile setup can only use mobile and util steps, found ui.click');
+      expect(result.setupErrors.get("ui-ready")).toBe('Setup "ui-ready": a mobile setup can only use mobile and util steps, found ui.goto');
+      expect(result.setupErrors.has("util-ok")).toBe(false);
+    });
+
+    it("rejects mixing mobile and non-mobile setups and scenarios", () => {
+      const result = validateIndependent(
+        [mscn("m", { restoreFrom: "web" }), scn("w", { restoreFrom: "mob" })],
+        [setup("web"), msetup("mob"), msetup("bad-child", { from: "web" })],
+      );
+      expect(result.scenarioErrors.get("m")).toBe('Scenario "m": a mobile scenario cannot restore the ui setup "web"');
+      expect(result.scenarioErrors.get("w")).toBe('Scenario "w": a ui scenario cannot restore the mobile setup "mob"');
+      expect(result.setupErrors.get("bad-child")).toBe('Setup "bad-child": a mobile setup cannot build on the ui setup "web"');
+    });
+
+    it("rejects a leading mobile.launch with clearData when restoring a setup, and ui steps", () => {
+      const result = validateIndependent(
+        [
+          mscn("a", { restoreFrom: "auth", steps: [LAUNCH_CLEAR, TAP] }),
+          mscn("b", { restoreFrom: "auth", steps: [{ given: { op: "mobile.launch", with: { clearData: false } } }, TAP] } as any),
+          mscn("c", { restoreFrom: "auth", steps: [TAP, CLICK] }),
+        ],
+        [msetup("auth")],
+      );
+      expect(result.scenarioErrors.get("a")).toBe('Scenario "a": the first mobile.launch must not use clearData; it would wipe the restored setup');
+      expect(result.scenarioErrors.has("b")).toBe(false);
+      expect(result.scenarioErrors.get("c")).toBe('Scenario "c": a mobile scenario cannot use ui.click');
+    });
+
+    it("allows a leading mobile.launch with clearData when the scenario restores no setup", () => {
+      const result = validateIndependent([mscn("a", { steps: [LAUNCH_CLEAR, TAP] })], []);
+      expect(result.scenarioErrors.has("a")).toBe(false);
+    });
+
+    it("reports an invalid mobile setup on the scenario that restores it", () => {
+      const result = validateIndependent([mscn("m", { restoreFrom: "bad" })], [msetup("bad", { ready: [] })]);
+      expect(result.scenarioErrors.get("m")).toContain('its setup "bad" is invalid');
+    });
   });
 });
 

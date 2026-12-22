@@ -281,13 +281,6 @@ describe("runIndependent: validation, order and dispatch", () => {
     expect(other.started?.shuffleSeed).toBeUndefined();
   });
 
-  it("sends a run with a mobile step to the legacy path, even when the scenario is not typed mobile", async () => {
-    const reporter = new Recorder();
-    await expect(
-      runFromMetadata({ scenarios: [apiScenario("m", [{ op: "mobile.tap", with: {} }], { type: "mixed" })], reporter }),
-    ).rejects.toThrow(/mobile scenario but the run has no mobile options/);
-  });
-
   it("stops at the next scenario when the run is canceled, and reports run.end", async () => {
     const controller = new AbortController();
     const reporter = new Recorder();

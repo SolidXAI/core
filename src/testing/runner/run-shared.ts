@@ -169,3 +169,57 @@ export async function finishMedia(args: FinishMediaArgs): Promise<void> {
     }
   }
 }
+
+/**
+ * Takes the reset scenario out of a file's scenarios. It never runs, or counts, as a scenario of its own: it is setup that the
+ * runner runs before a scenario that needs a fresh start. Throws when the file's reset scenarios cannot work as setup.
+ */
+export function splitResetScenario(all: ScenarioSpec[]): { reset?: ScenarioSpec; rest: ScenarioSpec[] } {
+  const resets = all.filter((s) => s.reset === true);
+  if (resets.length === 0) return { rest: all };
+  if (resets.length > 1) {
+    throw new Error(`Only one scenario can set "reset": true, found ${resets.map((s) => `"${s.id}"`).join(", ")}`);
+  }
+  const reset = resets[0];
+  if (reset.dependsOn?.length || reset.restoreFrom || reset.saveSession || (reset.session && reset.session !== "shared")) {
+    throw new Error(`Reset scenario "${reset.id}" cannot use dependsOn, restoreFrom, saveSession or session: it has to work from any state`);
+  }
+  const dependent = all.find(
+    (s) => s !== reset && ((s.dependsOn ?? []).map(String).includes(reset.id) || s.restoreFrom === reset.id),
+  );
+  if (dependent) {
+    throw new Error(`Scenario "${dependent.id}" depends on the reset scenario "${reset.id}", which only runs as setup`);
+  }
+  return { reset, rest: all.filter((s) => s !== reset) };
+}
+
+/**
+ * The abort handler of a run: closes the browser and the device right away rather than after the step in flight, and records
+ * what it closed so `finishMedia` does not close it twice. Add it with `signal.addEventListener("abort", handler.close, { once: true })`.
+ */
+export function createCloseOnCancel(args: {
+  ui?: UiAdapter;
+  mobile?: MobileAdapter;
+  uiStarted: { value: boolean };
+  mobileStarted: { value: boolean };
+}): { close: () => void; readonly uiClosed: boolean; readonly mobileClosed: boolean } {
+  const state = { uiClosed: false, mobileClosed: false };
+  return {
+    close: () => {
+      if (args.ui && args.uiStarted.value) {
+        state.uiClosed = true;
+        void args.ui.stop({ keepVideo: false }).catch(() => undefined);
+      }
+      if (args.mobile && args.mobileStarted.value) {
+        state.mobileClosed = true;
+        void args.mobile.stop({ keepVideo: false }).catch(() => undefined);
+      }
+    },
+    get uiClosed() {
+      return state.uiClosed;
+    },
+    get mobileClosed() {
+      return state.mobileClosed;
+    },
+  };
+}

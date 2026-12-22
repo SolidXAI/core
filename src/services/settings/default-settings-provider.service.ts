@@ -668,8 +668,9 @@ const getSolidCoreSettings = (isProd: boolean) =>
       options: [
         { label: "Disk", value: "disk" },
         { label: "S3", value: "s3" },
+        { label: "Azure Blob Storage", value: "azure" },
       ],
-      helpText: "Default storage implementation used for file handling, such as local disk or S3.",
+      helpText: "Default storage implementation used for file handling, such as local disk, S3 or Azure Blob Storage.",
     },
     {
       moduleName: "solid-core",

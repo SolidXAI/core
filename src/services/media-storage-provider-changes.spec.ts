@@ -15,6 +15,13 @@ describe('findProviderLocationChanges', () => {
     expect(changes.map(c => c.field)).toEqual(['bucketName', 'region']);
   });
 
+  it('flags a container change on Azure, but not isPublic or region', () => {
+    const azure = { type: 'azure-blob-storage', bucketName: 'media-a', region: null, isPublic: true };
+    expect(findProviderLocationChanges(azure, { bucketName: 'media-b' })).toEqual([{ field: 'bucketName', from: 'media-a', to: 'media-b' }]);
+    expect(findProviderLocationChanges(azure, { isPublic: false })).toEqual([]);
+    expect(findProviderLocationChanges(azure, { region: 'eu-west-1' })).toEqual([]);
+  });
+
   it('does not flag isPublic on S3, since the object stays where it is', () => {
     expect(findProviderLocationChanges(s3, { isPublic: false })).toEqual([]);
   });

@@ -6,7 +6,7 @@ import { SettingService } from 'src/services/setting.service';
 import type { SolidCoreSetting } from 'src/services/settings/default-settings-provider.service';
 import { buildDiskMediaPath, getEffectiveS3Region, resolveMediaIsPublic } from './media-storage.utils';
 import { ConfigService } from '@nestjs/config';
-import { DiskFileService, S3FileService } from './file';
+import { AzureBlobFileService, DiskFileService, S3FileService } from './file';
 import { Media } from 'src/entities/media.entity';
 
 export const MEDIA_DOWNLOAD_TOKEN_AUDIENCE = 'media-download';
@@ -26,6 +26,7 @@ export class MediaDownloadUrlService {
     private readonly diskFileService: DiskFileService,
     private readonly settingService: SettingService,
     private readonly configService: ConfigService,
+    private readonly azureBlobFileService: AzureBlobFileService,
   ) { }
 
   async resolveDownloadUrl(
@@ -43,6 +44,16 @@ export class MediaDownloadUrlService {
         );
       }
       this.logger.warn(`Media id ${mediaId}: AwsS3 provider missing bucketName; falling back to app-hosted token URL`);
+    }
+
+    if ((storageProvider?.type as MediaStorageProviderType) === MediaStorageProviderType.AzureBlobStorage) {
+      if (storageProvider?.bucketName) {
+        return this.azureBlobFileService.getUrl(
+          `${storageProvider.bucketName}:${relativeUri}`,
+          { expiresIn: expiryMinutes * 60 },
+        );
+      }
+      this.logger.warn(`Media id ${mediaId}: AzureBlobStorage provider missing bucketName (container); falling back to app-hosted token URL`);
     }
     // Filesystem (or misconfigured S3) has no native presigned-URL mechanism, so mint our
     // own short-lived token and embed it in the download URL - the token alone authorizes
@@ -80,6 +91,11 @@ export class MediaDownloadUrlService {
         return this.s3FileService.getUrl(
           `${provider.bucketName}:${media.relativeUri}`,
           { region: getEffectiveS3Region(this.configService, provider.region), expiresIn: 0 },
+        );
+      case MediaStorageProviderType.AzureBlobStorage:
+        return this.azureBlobFileService.getUrl(
+          `${provider.bucketName}:${media.relativeUri}`,
+          { expiresIn: 0 },
         );
       default:
         this.logger.warn(`Media id ${media.id}: unknown storage provider type ${provider.type}; returning relativeUri`);

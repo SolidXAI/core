@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { Readable } from 'stream';
-import { DiskFileService, S3FileService, MediaWriteResult, MediaFileIdentity } from 'src/services/file';
+import { AzureBlobFileService, DiskFileService, S3FileService, MediaWriteResult, MediaFileIdentity } from 'src/services/file';
 import { MediaLocation } from './media-location';
 import { assertDiskMediaPath } from '../file/media-storage-paths';
 import { MigrationError, StorageRole, toMigrationError } from './migration-error';
@@ -11,18 +11,27 @@ import { MigrationError, StorageRole, toMigrationError } from './migration-error
 const MAX_SINGLE_COPY_BYTES = 5 * 1024 * 1024 * 1024;
 const PROBE_PREFIX = '.solidx-migration-probe-';
 
-function objectPath(location: { bucket: string; key: string }): string {
-  return `${location.bucket}:${location.key}`;
+type RemoteLocation = Exclude<MediaLocation, { kind: 'disk' }>;
+
+// Both S3 ("bucket:key") and Azure ("container:blob") use the same path form.
+function objectPath(location: RemoteLocation): string {
+  return `${location.kind === 's3' ? location.bucket : location.container}:${location.key}`;
 }
 
 function describe(location: MediaLocation): string {
-  return location.kind === 'disk'
-    ? `"${location.absolutePath}"`
-    : `"${location.key}" in bucket "${location.bucket}"`;
+  switch (location.kind) {
+    case 'disk':
+      return `"${location.absolutePath}"`;
+    case 'azure':
+      return `"${location.key}" in container "${location.container}"`;
+    default:
+      return `"${location.key}" in bucket "${location.bucket}"`;
+  }
 }
 
 function isNotFound(error: any): boolean {
-  return error?.code === 'ENOENT' || error?.name === 'NoSuchKey' || error?.name === 'NotFound' || error?.$metadata?.httpStatusCode === 404;
+  return error?.code === 'ENOENT' || error?.name === 'NoSuchKey' || error?.name === 'NotFound' || error?.$metadata?.httpStatusCode === 404
+    || error?.statusCode === 404 || error?.code === 'BlobNotFound' || error?.code === 'ContainerNotFound';
 }
 
 // Node file system errors carry a syscall; AWS SDK errors do not.
@@ -31,7 +40,7 @@ function isFileSystemError(error: any): boolean {
 }
 
 /**
- * Moves file bytes between locations (disk or S3). It never deletes or changes a source file.
+ * Moves file bytes between locations (disk, S3 or Azure Blob Storage). It never deletes or changes a source file.
  * Each copy writes to a temporary name first and renames it only when complete, so a crash
  * or error never leaves a partial file under the final name.
  */
@@ -40,27 +49,110 @@ export class MediaTransferService {
   constructor(
     private readonly diskFileService: DiskFileService,
     private readonly s3FileService: S3FileService,
+    private readonly azureBlobFileService: AzureBlobFileService,
   ) { }
+
+  private async statOf(location: MediaLocation): Promise<{ size: number; identity?: MediaFileIdentity } | null> {
+    switch (location.kind) {
+      case 'disk':
+        assertDiskMediaPath(location.absolutePath);
+        return this.diskFileService.statMedia(location.absolutePath);
+      case 'azure':
+        return this.azureBlobFileService.stat(objectPath(location));
+      default:
+        return this.s3FileService.stat(objectPath(location), { region: location.region });
+    }
+  }
+
+  private async readStreamOf(location: MediaLocation): Promise<Readable> {
+    switch (location.kind) {
+      case 'disk':
+        assertDiskMediaPath(location.absolutePath);
+        return this.diskFileService.readMediaStream(location.absolutePath);
+      case 'azure':
+        return this.azureBlobFileService.readStream(objectPath(location));
+      default:
+        return this.s3FileService.readStream(objectPath(location), { region: location.region });
+    }
+  }
+
+  // Writes to a remote store. Disk targets go through writeAtomically instead.
+  private async writeStreamTo(
+    location: RemoteLocation,
+    stream: Readable,
+    upload: { contentType?: string; contentLength?: number },
+  ): Promise<void> {
+    if (location.kind === 'azure') {
+      await this.azureBlobFileService.writeStream(objectPath(location), stream, upload);
+    } else {
+      await this.s3FileService.writeStream(objectPath(location), stream, { region: location.region, ...upload });
+    }
+  }
+
+  private async writeBufferTo(location: MediaLocation, data: Buffer): Promise<void> {
+    switch (location.kind) {
+      case 'disk':
+        await this.diskFileService.writeMediaStream(location.absolutePath, Readable.from([data]));
+        break;
+      case 'azure':
+        await this.azureBlobFileService.write(objectPath(location), data);
+        break;
+      default:
+        await this.s3FileService.write(objectPath(location), data, { region: location.region });
+    }
+  }
+
+  private async deleteAt(location: MediaLocation): Promise<void> {
+    switch (location.kind) {
+      case 'disk':
+        await this.diskFileService.deleteMedia(location.absolutePath).catch(error => {
+          if (error?.code !== 'ENOENT') {
+            throw error;
+          }
+        });
+        break;
+      case 'azure':
+        await this.azureBlobFileService.delete(objectPath(location));
+        break;
+      default:
+        await this.s3FileService.delete(objectPath(location), { region: location.region });
+    }
+  }
 
   /** Size of the stored file, or null if it does not exist. */
   async stat(location: MediaLocation, role: StorageRole): Promise<{ size: number; identity?: MediaFileIdentity } | null> {
     try {
-      if (location.kind === 'disk') {
-        assertDiskMediaPath(location.absolutePath);
-        return await this.diskFileService.statMedia(location.absolutePath);
-      }
-      return await this.s3FileService.stat(objectPath(location), { region: location.region });
+      return await this.statOf(location);
     } catch (error) {
       throw toMigrationError(error, role, describe(location));
     }
   }
 
   /**
-   * Fails with a clear error if an S3 bucket cannot be reached. `stat` cannot tell a missing
-   * bucket from a missing file (both are a 404), so run this once per job before copying,
-   * otherwise a mistyped bucket name shows up as every file being "not found".
+   * Fails with a clear error if an S3 bucket or Azure container cannot be reached. `stat` cannot
+   * tell a missing bucket from a missing file (both are a 404), so run this once per job before
+   * copying, otherwise a mistyped bucket name shows up as every file being "not found".
    */
   async assertBucketReachable(location: MediaLocation, role: StorageRole): Promise<void> {
+    if (location.kind === 'azure') {
+      let exists: boolean;
+      try {
+        exists = await this.azureBlobFileService.containerExists(location.container);
+      } catch (error) {
+        throw toMigrationError(error, role, `container "${location.container}"`);
+      }
+      if (!exists) {
+        let account = 'the configured account';
+        try {
+          account = `"${this.azureBlobFileService.accountName()}"`;
+        } catch { /* not configured: the generic wording is enough */ }
+        throw new MigrationError(
+          'BUCKET_NOT_FOUND',
+          `Container "${location.container}" does not exist in storage account ${account}. Check the provider's bucketName.`,
+        );
+      }
+      return;
+    }
     if (location.kind !== 's3') {
       return;
     }
@@ -87,24 +179,16 @@ export class MediaTransferService {
     try {
       if (source.kind === 'disk') assertDiskMediaPath(source.absolutePath);
       if (target.kind === 'disk') assertDiskMediaPath(target.absolutePath);
-      if (source.kind === 'disk' && target.kind === 'disk') {
-        await this.useStream(await this.diskFileService.readMediaStream(source.absolutePath), stream =>
-          this.writeAtomically(target.absolutePath, tmp => this.diskFileService.writeMediaStreamWithMetadata(tmp, stream), options.replaceTarget));
-      } else if (source.kind === 'disk' && target.kind === 's3') {
-        await this.useStream(await this.diskFileService.readMediaStream(source.absolutePath), stream =>
-          this.s3FileService.writeStream(objectPath(target), stream, { region: target.region, ...upload }));
-      } else if (source.kind === 's3' && target.kind === 'disk') {
-        const body = await this.s3FileService.readStream(objectPath(source), { region: source.region });
-        await this.useStream(body, stream =>
-          this.writeAtomically(target.absolutePath, tmp => this.diskFileService.writeMediaStreamWithMetadata(tmp, stream), options.replaceTarget));
-      } else if (source.kind === 's3' && target.kind === 's3') {
-        if (options.sourceSize <= MAX_SINGLE_COPY_BYTES) {
-          await this.s3FileService.copy(objectPath(source), objectPath(target), { region: target.region });
-        } else {
-          const body = await this.s3FileService.readStream(objectPath(source), { region: source.region });
-          await this.useStream(body, stream =>
-            this.s3FileService.writeStream(objectPath(target), stream, { region: target.region, ...upload }));
-        }
+      if (source.kind === 's3' && target.kind === 's3' && options.sourceSize <= MAX_SINGLE_COPY_BYTES) {
+        await this.s3FileService.copy(objectPath(source), objectPath(target), { region: target.region });
+      } else if (source.kind === 'azure' && target.kind === 'azure') {
+        await this.azureBlobFileService.copy(objectPath(source), objectPath(target), { contentType: options.contentType });
+      } else {
+        // Every pair that is not a server-side copy is streamed, so the file is never fully held in memory.
+        const body = await this.readStreamOf(source);
+        await this.useStream(body, stream => target.kind === 'disk'
+          ? this.writeAtomically(target.absolutePath, tmp => this.diskFileService.writeMediaStreamWithMetadata(tmp, stream), options.replaceTarget)
+          : this.writeStreamTo(target, stream, upload));
       }
     } catch (error) {
       throw await this.attributeCopyError(error, source, target);
@@ -117,15 +201,7 @@ export class MediaTransferService {
    */
   async delete(location: MediaLocation, role: StorageRole = 'target'): Promise<void> {
     try {
-      if (location.kind === 'disk') {
-        await this.diskFileService.deleteMedia(location.absolutePath).catch(error => {
-          if (error?.code !== 'ENOENT') {
-            throw error;
-          }
-        });
-      } else {
-        await this.s3FileService.delete(objectPath(location), { region: location.region });
-      }
+      await this.deleteAt(location);
     } catch (error) {
       throw toMigrationError(error, role, describe(location), 'delete');
     }
@@ -145,11 +221,7 @@ export class MediaTransferService {
 
     let written = false;
     try {
-      if (probe.kind === 'disk') {
-        await this.diskFileService.writeMediaStream(probe.absolutePath, Readable.from([payload]));
-      } else {
-        await this.s3FileService.write(objectPath(probe), payload, { region: probe.region });
-      }
+      await this.writeBufferTo(probe, payload);
       written = true;
       const stored = await this.stat(probe, 'target');
       if (!stored || stored.size !== payload.length) {
@@ -213,10 +285,7 @@ export class MediaTransferService {
 
   private async contentHash(location: MediaLocation, role: StorageRole): Promise<string> {
     try {
-      if (location.kind === 'disk') assertDiskMediaPath(location.absolutePath);
-      const stream = location.kind === 'disk'
-        ? await this.diskFileService.readMediaStream(location.absolutePath)
-        : await this.s3FileService.readStream(objectPath(location), { region: location.region });
+      const stream = await this.readStreamOf(location);
       return await this.useStream(stream, async readable => {
         const hash = createHash('sha256');
         for await (const chunk of readable) {
@@ -237,8 +306,9 @@ export class MediaTransferService {
     }
 
     let side: 'source' | 'target';
-    if (source.kind === 's3' && target.kind === 's3') {
-      // A server-side copy does not say which side failed. Ask the source directly.
+    if (source.kind !== 'disk' && target.kind !== 'disk') {
+      // Between two remote stores the error does not say which side failed (a server-side copy
+      // names neither, and S3 and Azure errors look alike). Ask the source directly.
       const check = await this.stat(source, 'source').then(result => result, failure => failure as MigrationError);
       if (check instanceof MigrationError) {
         return check;
