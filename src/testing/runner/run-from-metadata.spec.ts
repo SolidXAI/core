@@ -230,8 +230,8 @@ describe("runFromMetadata with dependsOn", () => {
   });
 });
 
-// The legacy path runs every run that contains a mobile scenario, ui and api scenarios included. Called directly here,
-// so its dependsOn, restoreFrom and session rules stay covered now that ui and api runs no longer reach it.
+// The legacy path (SOLIDX_TEST_RUNNER=legacy) keeps its dependsOn, restoreFrom and session rules. Called directly here,
+// so they stay covered now that runs reach it only through the env switch.
 describe("runLegacy with dependsOn", () => {
   it("with failFast off, skips dependents of a failure and keeps running independent scenarios", async () => {
     const events: Event[] = [];
@@ -510,5 +510,15 @@ describe("runFromMetadata SOLIDX_TEST_RUNNER", () => {
   it("ignores any other value", async () => {
     process.env.SOLIDX_TEST_RUNNER = "independent";
     expect(await dependentEvents()).toEqual([expect.objectContaining({ type: "blocked", id: "child" })]);
+  });
+});
+
+describe("runLegacy with a mobile scenario", () => {
+  it("fails the run, reporting run.end, because the legacy runner does not run mobile", async () => {
+    const events: Event[] = [];
+    await expect(
+      runLegacy({ scenarios: [{ id: "m", type: "mobile", steps: [{ op: "mobile.tap", with: {} }] }], reporter: recordingReporter(events) }),
+    ).rejects.toThrow(/legacy runner .* does not run/);
+    expect(events.some((e) => e.type === "run")).toBe(true);
   });
 });

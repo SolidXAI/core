@@ -4,10 +4,14 @@ import { Readable } from 'stream';
 import { ERROR_MESSAGES } from 'src/constants/error-messages';
 import { MediaTransferService } from './media-transfer.service';
 import { MediaLocation } from './media-location';
+import { DiskFileService } from '../file/disk-file.service';
 
 // Real files are used for disk copies. They live in a temporary folder inside the repo
 // (not the system temp dir) and are removed after the tests.
-const workDir = path.join(process.cwd(), '.media-migration-test-tmp');
+const testRoot = path.join(process.cwd(), '.media-migration-test-tmp');
+const workDir = path.join(testRoot, 'media');
+const originalRoot = process.env.AB_MEDIA_FILE_STORAGE_ROOT;
+const originalDir = process.env.AB_MEDIA_FILE_STORAGE_DIR;
 
 const diskAt = (name: string): Extract<MediaLocation, { kind: 'disk' }> => ({ kind: 'disk', absolutePath: path.join(workDir, name) });
 const s3At = (bucket: string, key: string): Extract<MediaLocation, { kind: 's3' }> => ({ kind: 's3', bucket, key, region: 'r' });
@@ -21,21 +25,28 @@ describe('MediaTransferService', () => {
   let azureBlobFileService: any;
   let service: MediaTransferService;
 
-  beforeAll(() => fs.mkdirSync(workDir, { recursive: true }));
-  afterAll(() => fs.rmSync(workDir, { recursive: true, force: true }));
+  beforeAll(() => {
+    process.env.AB_MEDIA_FILE_STORAGE_ROOT = testRoot;
+    process.env.AB_MEDIA_FILE_STORAGE_DIR = 'media';
+    fs.mkdirSync(workDir, { recursive: true });
+  });
+  afterAll(() => {
+    fs.rmSync(testRoot, { recursive: true, force: true });
+    if (originalRoot === undefined) delete process.env.AB_MEDIA_FILE_STORAGE_ROOT;
+    else process.env.AB_MEDIA_FILE_STORAGE_ROOT = originalRoot;
+    if (originalDir === undefined) delete process.env.AB_MEDIA_FILE_STORAGE_DIR;
+    else process.env.AB_MEDIA_FILE_STORAGE_DIR = originalDir;
+  });
 
   beforeEach(() => {
     diskFileService = {
-      stat: jest.fn(async (p: string) => (fs.existsSync(p) ? { size: fs.statSync(p).size } : null)),
+      readMediaStream: jest.fn((p: string) => new DiskFileService().readMediaStream(p)),
+      statMedia: jest.fn((p: string) => new DiskFileService().statMedia(p)),
+      publishMediaFile: jest.fn((tmp: string, dst: string, identity: any, replace: any) => new DiskFileService().publishMediaFile(tmp, dst, identity, replace)),
       write: jest.fn(async (p: string, data: Buffer) => fs.writeFileSync(p, data)),
-      writeStream: jest.fn(async (p: string, stream: NodeJS.ReadableStream) => {
-        await new Promise<void>((resolve, reject) => {
-          const out = fs.createWriteStream(p);
-          stream.pipe(out).on('finish', () => resolve()).on('error', reject);
-        });
-        return p;
-      }),
-      delete: jest.fn(async (p: string) => fs.unlinkSync(p)),
+      writeMediaStream: jest.fn((p: string, stream: Readable) => new DiskFileService().writeMediaStream(p, stream)),
+      writeMediaStreamWithMetadata: jest.fn((p: string, stream: Readable) => new DiskFileService().writeMediaStreamWithMetadata(p, stream)),
+      deleteMedia: jest.fn(async (p: string) => fs.unlinkSync(p)),
     };
     s3FileService = {
       stat: jest.fn(async () => null),
@@ -125,7 +136,7 @@ describe('MediaTransferService', () => {
       await service.copy(azureAt('c', 'from-azure.txt'), dst, { sourceSize: 10 });
 
       expect(fs.readFileSync(dst.absolutePath, 'utf8')).toBe('from-azure');
-      expect(diskFileService.writeStream).toHaveBeenCalledWith(expect.stringMatching(/\.migrating-/), expect.anything());
+      expect(diskFileService.writeMediaStreamWithMetadata).toHaveBeenCalledWith(expect.stringMatching(/\.migrating-/), expect.anything());
       expect(fs.readdirSync(workDir).filter(f => f.includes('migrating'))).toEqual([]);
     });
 
@@ -213,7 +224,7 @@ describe('MediaTransferService', () => {
 
     it('S3 to disk: a full disk is a target problem', async () => {
       s3FileService.readStream.mockResolvedValue(Readable.from([Buffer.from('x')]));
-      diskFileService.writeStream.mockRejectedValue(fsError('ENOSPC'));
+      diskFileService.writeMediaStreamWithMetadata.mockRejectedValue(fsError('ENOSPC'));
       await expect(service.copy(s3At('a', 'k'), diskAt('out.txt'), { sourceSize: 1 })).rejects.toMatchObject({ code: 'DISK_FULL' });
     });
 
@@ -252,19 +263,17 @@ describe('MediaTransferService', () => {
       expect(seen?.destroyed).toBe(true);
     });
 
-    it('does not crash on a stream error when the upload fails first', async () => {
+    it('reports a missing disk source before starting an S3 upload', async () => {
       s3FileService.writeStream.mockRejectedValue(new Error('S3 Client not initialized. Please check the S3 configuration.'));
 
-      await expect(service.copy(diskAt('also-missing.txt'), s3At('b', 'k'), { sourceSize: 1 })).rejects.toMatchObject({ code: 'S3_CREDENTIALS_MISSING' });
-      // let the source stream's own error event fire; without a listener it would be an uncaught exception
-      await new Promise(resolve => setImmediate(resolve));
-      await new Promise(resolve => setImmediate(resolve));
+      await expect(service.copy(diskAt('also-missing.txt'), s3At('b', 'k'), { sourceSize: 1 })).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' });
+      expect(s3FileService.writeStream).not.toHaveBeenCalled();
     });
 
     it('destroys the S3 body when the disk write fails', async () => {
       const body = Readable.from([Buffer.from('x')]);
       s3FileService.readStream.mockResolvedValue(body);
-      diskFileService.writeStream.mockRejectedValue(fsError('EACCES'));
+      diskFileService.writeMediaStreamWithMetadata.mockRejectedValue(fsError('EACCES'));
 
       await expect(service.copy(s3At('a', 'k'), diskAt('out.txt'), { sourceSize: 1 })).rejects.toBeDefined();
       expect(body.destroyed).toBe(true);
@@ -365,7 +374,7 @@ describe('MediaTransferService', () => {
 
   describe('delete', () => {
     it('succeeds when a disk file is already gone, so cleanup can be re-run', async () => {
-      diskFileService.delete.mockRejectedValue(fsError('ENOENT'));
+      diskFileService.deleteMedia.mockRejectedValue(fsError('ENOENT'));
       await expect(service.delete(diskAt('gone.txt'))).resolves.toBeUndefined();
     });
 
@@ -376,7 +385,7 @@ describe('MediaTransferService', () => {
     });
 
     it('still reports other disk errors', async () => {
-      diskFileService.delete.mockRejectedValue(fsError('EBUSY'));
+      diskFileService.deleteMedia.mockRejectedValue(fsError('EBUSY'));
       await expect(service.delete(diskAt('busy.txt'))).rejects.toMatchObject({ code: 'UNKNOWN' });
     });
   });

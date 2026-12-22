@@ -405,7 +405,10 @@ export class MediaMigrationRunnerService {
       );
     }
 
-    await this.transfer.copy(source, target, { sourceSize, contentType });
+    await this.transfer.copy(source, target, {
+      sourceSize, contentType,
+      ...(job.overwriteExisting && targetStat?.identity ? { replaceTarget: targetStat.identity } : {}),
+    });
     item.copied = true;
     await this.saveItem(item);
   }

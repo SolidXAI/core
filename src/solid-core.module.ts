@@ -1,11 +1,12 @@
 import "multer";
-import { Global, Module } from "@nestjs/common";
+import { Global, Module, MiddlewareConsumer, NestModule } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import {
   APP_FILTER,
   APP_GUARD,
   APP_INTERCEPTOR,
   DiscoveryService,
+  HttpAdapterHost,
   MetadataScanner,
   Reflector,
 } from "@nestjs/core";
@@ -33,6 +34,7 @@ import { Media } from "./entities/media.entity";
 import { ModelMetadata } from "./entities/model-metadata.entity";
 import { ModuleMetadata } from "./entities/module-metadata.entity";
 import { CommandService } from "./helpers/command.service";
+import { dangerousMediaUploadFileFilter } from "./helpers/media-upload-file-filter";
 import { SchematicService } from "./helpers/schematic.service";
 import { ListOfValuesSelectionProvider } from "./services/selection-providers/list-of-values-selection-providers.service";
 import { MqDashboardMessageBrokerVariableOptionsProvider } from "./services/selection-providers/mq-dashboard-message-broker-variable-options-provider.service";
@@ -69,12 +71,10 @@ import { ModuleMetadataService } from "./services/module-metadata.service";
 import { ModulePackageService } from "./services/module-package.service";
 import { SolidIntrospectService } from "./services/solid-introspect.service";
 // import { ListOfComputedFieldProvider } from './providers/list-of-computed-field-provider.service';
-import { ServeStaticModule } from "@nestjs/serve-static";
-import { basename } from "path";
-import { PUBLIC_MEDIA_URL_PREFIX, getPublicMediaStorageDir } from "./services/file/media-storage-paths";
+import { PUBLIC_MEDIA_URL_PREFIX } from "./services/file/media-storage-paths";
+import { publicMediaMiddleware } from "./services/file/public-media.middleware";
 import { RefreshModelCommand } from "./commands/refresh-model.command";
 import { MediaController } from "./controllers/media.controller";
-import { getLowercaseFileExtension, INLINE_SAFE_EXTENSIONS } from "./constants/media-file-types";
 
 import { RefreshModuleCommand } from "./commands/refresh-module.command";
 import { ModelMetadataSubscriber } from "./subscribers/model-metadata.subscriber";
@@ -651,53 +651,11 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     ]),
     CacheModule.registerAsync(CacheManagerOptions),
     ScheduleModule.forRoot(),
-    ServeStaticModule.forRoot({
-      rootPath: getPublicMediaStorageDir(),
-      serveRoot: `/${PUBLIC_MEDIA_URL_PREFIX}`,
-      serveStaticOptions: {
-        setHeaders: (res, path) => {
-          // Allow use of these files from a different origin (e.g., :3000 UI)
-          // Use 'same-site' if both origins are on the same site (localhost:* counts as same-site)
-          res.setHeader("Cross-Origin-Resource-Policy", "cross-origin"); // or 'same-site'
-
-          // If you need to load into <canvas> without tainting or fetch images via XHR,
-          // you can also expose CORS here (not needed for simple <img>):
-          // res.setHeader('Access-Control-Allow-Origin', 'http://localhost:3000');
-
-          // Prevent the browser from ever content-sniffing a served file into something
-          // more dangerous than its declared Content-Type (e.g. rendering a mislabeled
-          // upload as HTML and executing embedded script).
-          res.setHeader("X-Content-Type-Options", "nosniff");
-
-          // Only a small allowlist of media types is ever safe to render inline. Everything
-          // else (including html and any other uploaded file) is forced to download
-          // rather than be displayed/executed by the browser, regardless of what mimetype or
-          // extension it was uploaded with.
-          // basename first: getLowercaseFileExtension takes a file name, not a path, so a
-          // directory containing a dot must not be mistaken for the extension. An
-          // extensionless file yields undefined, which is not inline-safe - so it correctly
-          // falls through to the forced-download branch.
-          const ext = getLowercaseFileExtension(basename(path)) ?? '';
-          if (!INLINE_SAFE_EXTENSIONS.has(ext)) {
-            res.setHeader("Content-Type", "application/octet-stream");
-            res.setHeader("Content-Disposition", "attachment");
-          }
-
-          // svg is only ever inline-safe (see INLINE_SAFE_EXTENSIONS) once it can also render
-          // as an active document (<script>, event handlers). <img>/CSS never execute it, but
-          // a direct navigation to this URL would - so pin it to a locked-down document: no
-          // script, no network, and `sandbox` gives it an opaque origin so even a parser bypass
-          // can't reach app cookies or storage.
-          if (ext === 'svg') {
-            res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
-          }
-        },
-      },
-    }),
     MulterModule.registerAsync({
       imports: [ConfigModule],
       useFactory: async (configService: ConfigService) => ({
         dest: process.env.AB_MEDIA_UPLOAD_DIR ?? "media-uploads",
+        fileFilter: dangerousMediaUploadFileFilter,
         // A global floor under whatever per-field mediaMaxSizeKb restrictions apply, not a
         // replacement for them - some upload paths (e.g. chatter attachments) had no size cap
         // enforced anywhere before this. Must stay >= the largest legitimate per-field limit
@@ -1314,4 +1272,12 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
 // Body-size limits live in bootstrapSolidApp (see SolidBootstrapOptions.bodyLimit).
 // They cannot be applied here: module middleware is registered in registerRouter(),
 // which runs after Nest's own parser middleware, so anything set here never takes effect.
-export class SolidCoreModule { }
+export class SolidCoreModule implements NestModule {
+  constructor(private readonly httpAdapterHost: HttpAdapterHost) {}
+
+  configure(_consumer: MiddlewareConsumer) {
+    // Register directly on the adapter so this also protects the static URL outside
+    // Nest's API global prefix. The handler serves a validated descriptor itself.
+    this.httpAdapterHost.httpAdapter.use(`/${PUBLIC_MEDIA_URL_PREFIX}`, publicMediaMiddleware);
+  }
+}

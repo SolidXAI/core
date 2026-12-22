@@ -62,9 +62,10 @@ describe('equivalentKeys', () => {
     const spellings = ['sub/x.png', 'media-files-storage/sub/x.png', 'media-files-storage-private/sub/x.png', location.kind === 'disk' ? location.absolutePath : ''];
     for (const provider of [disk, privateDisk]) {
       for (const spelling of spellings) {
-        if (sameLocation(location, resolveLocation(provider, spelling))) {
-          expect(keys).toContain(spelling);
-        }
+        // Absolute paths and prefixes belonging to the other visibility are rejected.
+        let resolved;
+        try { resolved = resolveLocation(provider, spelling); } catch { continue; }
+        if (sameLocation(location, resolved)) expect(keys).toContain(spelling);
       }
     }
   });

@@ -122,7 +122,8 @@ export function findTargetKeyCollisions(sourceKeys: Iterable<string>): { targetK
 
 /**
  * The ways a media row's relativeUri can refer to this stored file. On disk, one file can be written
- * as "x.png", "media-files-storage/x.png" or an absolute path (see resolveDiskMediaPath). This is a
+ * as "x.png" or "media-files-storage/x.png". Absolute spellings are included for legacy
+ * reference discovery, although resolveDiskMediaPath now rejects them. This is a
  * superset: a spelling may belong to a different file (the other folder), so each row found with these
  * keys must still be resolved with its own provider and compared. Used to find every row that uses a
  * file before it is deleted.

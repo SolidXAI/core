@@ -63,6 +63,8 @@ export class FakeDriver implements MobileDriver {
   failureMessages = new Map<string, string>();
   /** `execute` scripts listed here throw when called, for example "mobile: removeApp". */
   failingScripts = new Set<string>();
+  /** `execute` scripts that throw the given message the first N times they are called, then work. */
+  failFirst = new Map<string, { times: number; message: string }>();
 
   add(selector: string, ...elements: FakeElement[]): FakeElement[] {
     this.elements.set(selector, [...(this.elements.get(selector) ?? []), ...elements]);
@@ -105,6 +107,8 @@ export class FakeDriver implements MobileDriver {
   async execute(script: string, ...args: unknown[]) {
     this.record("execute", [script, ...args]);
     if (this.failingScripts.has(script)) throw new Error(`${script} failed`);
+    const once = this.failFirst.get(script);
+    if (once && once.times > 0) { once.times -= 1; throw new Error(once.message); }
     if (script === "mobile: tap" && this.hideWith?.has("tapOutside")) this.keyboardShown = false;
     if (script === "mobile: dragFromToForDuration" && this.hideWith?.has("swipeDown")) this.keyboardShown = false;
     return script === "mobile: queryAppState" ? (this.appStates.length ? this.appStates.shift() : this.appState) : undefined;

@@ -14,7 +14,7 @@ const ARROW = " → ";
 
 /**
  * Checks everything an independent run needs before it starts. Problems are returned, not thrown, so one broken
- * scenario or setup fails only itself. Mobile scenarios are skipped: they keep the legacy rules.
+ * scenario or setup fails only itself. Mobile scenarios follow the same rules as web ones.
  */
 export function validateIndependent(scenarios: ScenarioSpec[], setups: SetupSpec[]): IndependentValidation {
   const setupErrors = new Map<string, string>();
@@ -51,11 +51,8 @@ export function validateIndependent(scenarios: ScenarioSpec[], setups: SetupSpec
     }
   }
 
-  const nonMobile = scenarios.filter((s) => s.type !== "mobile");
-  const nonMobileIds = new Set(nonMobile.map((s) => s.id));
-  const dependsNext = (id: string): string[] =>
-    (scenarioById.get(id)?.dependsOn ?? []).filter((d) => nonMobileIds.has(d));
-  for (const s of nonMobile) {
+  const dependsNext = (id: string): string[] => (scenarioById.get(id)?.dependsOn ?? []).filter((d) => scenarioIds.has(d));
+  for (const s of scenarios) {
     const error = ownScenarioError(s, { scenarioById, scenarioIds, setupById, setupErrors, dependsNext });
     if (error) scenarioErrors.set(s.id, error);
   }
@@ -112,6 +109,26 @@ function firstUiOp(blocks: StepBlock[]): string | undefined {
   return undefined;
 }
 
+/** The first step with an op starting with `prefix` across the blocks, or undefined. */
+function firstStepWith(blocks: StepBlock[], prefix: string) {
+  for (const block of blocks) {
+    const step = normalizeBlock(block).steps.find((st) => st.op?.startsWith(prefix));
+    if (step !== undefined) return step;
+  }
+  return undefined;
+}
+
+/** The first op in the blocks that is neither `mobile.*` nor `util.*`, or undefined when there is none. */
+function firstNonMobileOp(blocks: StepBlock[]): string | undefined {
+  for (const block of blocks) {
+    const op = normalizeBlock(block).steps.find(
+      (st) => st.op !== undefined && !st.op.startsWith("mobile.") && !st.op.startsWith("util."),
+    )?.op;
+    if (op !== undefined) return op;
+  }
+  return undefined;
+}
+
 /**
  * The cycle through `start` as ids, `start` first and last (for example a → b → a), or undefined when `start` is not on
  * a cycle. `next` lists the ids one step further along.
@@ -153,6 +170,18 @@ function ownSetupError(setup: SetupSpec, setupById: Map<string, SetupSpec>): str
     if (cycle) return `Setup "${setup.id}" is part of a from cycle: ${cycle.join(ARROW)}`;
   }
   const ready = setup.ready ?? [];
+  if (setup.from !== undefined) {
+    const parent = setupById.get(setup.from);
+    if (parent && (parent.type === "mobile") !== (setup.type === "mobile")) {
+      return `Setup "${setup.id}": a ${setup.type} setup cannot build on the ${parent.type} setup "${setup.from}"`;
+    }
+  }
+  if (setup.type === "mobile") {
+    if (ready.length === 0) return `Setup "${setup.id}" needs ready steps (mobile setups)`;
+    const op = firstNonMobileOp([...setup.steps, ...ready]);
+    if (op !== undefined) return `Setup "${setup.id}": a mobile setup can only use mobile and util steps, found ${op}`;
+    return undefined;
+  }
   if ((setup.type === "ui" || setup.type === "mixed") && ready.length === 0) {
     return `Setup "${setup.id}" needs ready steps (ui and mixed setups)`;
   }
@@ -162,7 +191,7 @@ function ownSetupError(setup: SetupSpec, setupById: Map<string, SetupSpec>): str
   return undefined;
 }
 
-/** The problem with a ui, api or mixed scenario, or undefined. */
+/** The problem with a scenario, or undefined. */
 function ownScenarioError(
   scenario: ScenarioSpec,
   ctx: {
@@ -174,11 +203,12 @@ function ownScenarioError(
   },
 ): string | undefined {
   const id = scenario.id;
+  const kind = scenario.type === "mobile" ? "mobile" : "ui and api";
   if (scenario.session === "shared" || scenario.session === "restore") {
-    return `Scenario "${id}": session "${scenario.session}" is not allowed for ui and api scenarios; run the migration`;
+    return `Scenario "${id}": session "${scenario.session}" is not allowed for ${kind} scenarios; run the migration`;
   }
   if (scenario.saveSession) {
-    return `Scenario "${id}": saveSession is not allowed for ui and api scenarios; run the migration`;
+    return `Scenario "${id}": saveSession is not allowed for ${kind} scenarios; run the migration`;
   }
   if (scenario.restoreFrom !== undefined) {
     const parsed = parseRestoreFrom(scenario.restoreFrom);
@@ -189,6 +219,10 @@ function ownScenarioError(
     }
     if (!ctx.setupById.has(setupId)) return `Scenario "${id}": restoreFrom names unknown setup "${setupId}"`;
     const setupError = ctx.setupErrors.get(setupId);
+    const setupType = ctx.setupById.get(setupId)?.type;
+    if ((setupType === "mobile") !== (scenario.type === "mobile")) {
+      return `Scenario "${id}": a ${scenario.type} scenario cannot restore the ${setupType} setup "${setupId}"`;
+    }
     if (setupError !== undefined) return `Scenario "${id}": its setup "${setupId}" is invalid: ${setupError}`;
   }
   const deps = scenario.dependsOn ?? [];
@@ -196,6 +230,16 @@ function ownScenarioError(
   if (unknown !== undefined) return `Scenario "${id}" depends on unknown scenario "${unknown}"`;
   const cycle = cycleThrough(id, ctx.dependsNext);
   if (cycle) return `Scenario "${id}" is part of a dependsOn cycle: ${cycle.join(ARROW)}`;
+  if (scenario.type === "mobile") {
+    const ui = firstStepWith(scenario.steps ?? [], "ui.");
+    if (ui !== undefined) return `Scenario "${id}": a mobile scenario cannot use ${ui.op}`;
+    const firstBlock = (scenario.steps ?? [])[0];
+    const first = firstBlock === undefined ? undefined : normalizeBlock(firstBlock).steps[0];
+    const clearData = (first?.with as { clearData?: unknown } | undefined)?.clearData;
+    if (scenario.restoreFrom !== undefined && first?.op === "mobile.launch" && clearData) {
+      return `Scenario "${id}": the first mobile.launch must not use clearData; it would wipe the restored setup`;
+    }
+  }
   if (scenario.type === "ui" || scenario.type === "mixed") {
     const op = firstUiOp(scenario.steps ?? []);
     if (op !== undefined && op !== "ui.goto") return `Scenario "${id}": the first ui step must be ui.goto`;

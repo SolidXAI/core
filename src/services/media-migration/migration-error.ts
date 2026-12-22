@@ -78,5 +78,8 @@ export function toMigrationError(
   if (err?.code === 'ENOSPC') {
     return new MigrationError('DISK_FULL', `No disk space left while writing ${subject}.`, error);
   }
+  if (err?.code === 'EEXIST') {
+    return new MigrationError('TARGET_KEY_CONFLICT', `Cannot publish ${subject}: the target already exists or changed during the copy.`, error);
+  }
   return new MigrationError('UNKNOWN', `${message} (${subject})`, error);
 }
