@@ -5,7 +5,7 @@ import { MediaStorageProviderType } from 'src/dtos/create-media-storage-provider
 import { Media } from 'src/entities/media.entity';
 import { MediaStorageProviderMetadata } from 'src/entities/media-storage-provider-metadata.entity';
 import { MediaRepository } from 'src/repository/media.repository';
-import { DiskFileService, S3FileService } from 'src/services/file';
+import { AzureBlobFileService, DiskFileService, S3FileService } from 'src/services/file';
 import { buildDiskMediaPath, getEffectiveS3Region } from 'src/services/media-storage.utils';
 import { SettingService } from 'src/services/setting.service';
 
@@ -23,6 +23,7 @@ export class MediaFileStorageService {
     private readonly s3FileService: S3FileService,
     private readonly settingService: SettingService,
     private readonly mediaRepository: MediaRepository,
+    private readonly azureBlobFileService: AzureBlobFileService,
   ) { }
 
   /**
@@ -62,6 +63,9 @@ export class MediaFileStorageService {
             `${provider.bucketName}:${media.relativeUri}`,
             { region: getEffectiveS3Region(this.configService, provider.region) },
           );
+          return true;
+        case MediaStorageProviderType.AzureBlobStorage:
+          await this.azureBlobFileService.delete(`${provider.bucketName}:${media.relativeUri}`);
           return true;
         default:
           this.logger.warn(`Media id ${media.id}: unsupported storage provider type ${provider.type}, so its file was not deleted`);

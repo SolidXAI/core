@@ -6,7 +6,7 @@ export interface WriteOptions {
   contentType?: string;
   /** Total size in bytes, if known. Lets S3 pick a part size that fits very large uploads. */
   contentLength?: number;
-  /** AWS region override (S3 only) - uses default region from env if not specified */
+  /** AWS region override (S3 only; ignored by Azure) - uses default region from env if not specified */
   region?: string;
 }
 
@@ -14,35 +14,35 @@ export interface CopyOptions {
   contentType?: string;
   /** Whether to overwrite existing file (default: true) */
   overwrite?: boolean;
-  /** AWS region override (S3 only) - uses default region from env if not specified */
+  /** AWS region override (S3 only; ignored by Azure) - uses default region from env if not specified */
   region?: string;
 }
 
 export interface UrlOptions {
   /** Expiry time in seconds (relevant for S3 signed URLs) */
   expiresIn?: number;
-  /** AWS region override (S3 only) - uses default region from env if not specified */
+  /** AWS region override (S3 only; ignored by Azure) - uses default region from env if not specified */
   region?: string;
 }
 
 export interface ReadOptions {
-  /** AWS region override (S3 only) - uses default region from env if not specified */
+  /** AWS region override (S3 only; ignored by Azure) - uses default region from env if not specified */
   region?: string;
 }
 
 export interface DeleteOptions {
-  /** AWS region override (S3 only) - uses default region from env if not specified */
+  /** AWS region override (S3 only; ignored by Azure) - uses default region from env if not specified */
   region?: string;
 }
 
 export interface ExistsOptions {
-  /** AWS region override (S3 only) - uses default region from env if not specified */
+  /** AWS region override (S3 only; ignored by Azure) - uses default region from env if not specified */
   region?: string;
 }
 
 /**
  * Unified interface for file operations.
- * Implementations: DiskFileService, S3FileService
+ * Implementations: DiskFileService, S3FileService, AzureBlobFileService
  */
 export interface IFileService {
   /**

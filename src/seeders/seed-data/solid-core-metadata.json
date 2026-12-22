@@ -32289,6 +32289,10 @@
     {
       "name": "default-aws-s3",
       "type": "aws-s3"
+    },
+    {
+      "name": "default-azure-blob-storage",
+      "type": "azure-blob-storage"
     }
   ],
   "checksums": [],

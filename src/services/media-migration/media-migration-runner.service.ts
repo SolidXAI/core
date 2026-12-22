@@ -239,7 +239,7 @@ export class MediaMigrationRunnerService {
 
   // Location of a provider's bucket, used for bucket checks (no file name needed).
   private bucketLocationOf(provider: MediaStorageProviderLike): MediaLocation | null {
-    if (provider.type === MediaStorageProviderType.AwsS3) {
+    if (provider.type === MediaStorageProviderType.AwsS3 || provider.type === MediaStorageProviderType.AzureBlobStorage) {
       return resolveLocation(provider, '', this.defaultRegion());
     }
     return null;

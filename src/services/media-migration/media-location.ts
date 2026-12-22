@@ -12,7 +12,8 @@ import { MigrationError } from './migration-error';
 
 export type MediaLocation =
   | { kind: 'disk'; absolutePath: string }
-  | { kind: 's3'; bucket: string; key: string; region: string };
+  | { kind: 's3'; bucket: string; key: string; region: string }
+  | { kind: 'azure'; container: string; key: string };
 
 /**
  * Where a stored file lives for a provider. `relativeUri` is the stored name on the
@@ -35,6 +36,13 @@ export function resolveLocation(
         throw new MigrationError('PROVIDER_MISCONFIGURED', `Provider "${provider.name}" has no region, and S3_AWS_REGION_NAME is not set.`);
       }
       return { kind: 's3', bucket: provider.bucketName, key: relativeUri, region };
+    }
+    case MediaStorageProviderType.AzureBlobStorage: {
+      // bucketName holds the container; region does not apply to Azure.
+      if (!provider.bucketName) {
+        throw new MigrationError('PROVIDER_MISCONFIGURED', `Provider "${provider.name}" has no container (bucketName) set.`);
+      }
+      return { kind: 'azure', container: provider.bucketName, key: relativeUri };
     }
     default:
       throw new MigrationError('PROVIDER_MISCONFIGURED', `Provider "${provider.name}" has unsupported type "${provider.type}".`);
@@ -121,7 +129,7 @@ export function findTargetKeyCollisions(sourceKeys: Iterable<string>): { targetK
  * file before it is deleted.
  */
 export function equivalentKeys(location: MediaLocation): string[] {
-  if (location.kind === 's3') {
+  if (location.kind === 's3' || location.kind === 'azure') {
     return [location.key];
   }
   const keys = new Set<string>([location.absolutePath]);
@@ -145,6 +153,9 @@ export function sameLocation(a: MediaLocation, b: MediaLocation): boolean {
   }
   if (a.kind === 's3' && b.kind === 's3') {
     return a.bucket === b.bucket && a.key === b.key;
+  }
+  if (a.kind === 'azure' && b.kind === 'azure') {
+    return a.container === b.container && a.key === b.key;
   }
   return false;
 }

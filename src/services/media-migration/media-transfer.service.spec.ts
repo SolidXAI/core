@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Readable } from 'stream';
+import { ERROR_MESSAGES } from 'src/constants/error-messages';
 import { MediaTransferService } from './media-transfer.service';
 import { MediaLocation } from './media-location';
 import { DiskFileService } from '../file/disk-file.service';
@@ -14,12 +15,14 @@ const originalDir = process.env.AB_MEDIA_FILE_STORAGE_DIR;
 
 const diskAt = (name: string): Extract<MediaLocation, { kind: 'disk' }> => ({ kind: 'disk', absolutePath: path.join(workDir, name) });
 const s3At = (bucket: string, key: string): Extract<MediaLocation, { kind: 's3' }> => ({ kind: 's3', bucket, key, region: 'r' });
+const azureAt = (container: string, key: string): Extract<MediaLocation, { kind: 'azure' }> => ({ kind: 'azure', container, key });
 const fsError = (code: string, filePath?: string) => Object.assign(new Error(`${code}: failed`), { code, syscall: 'open', path: filePath });
 const consume = async (_path: string, stream: Readable) => { for await (const chunk of stream) { void chunk; } return 'url'; };
 
 describe('MediaTransferService', () => {
   let diskFileService: any;
   let s3FileService: any;
+  let azureBlobFileService: any;
   let service: MediaTransferService;
 
   beforeAll(() => {
@@ -54,7 +57,17 @@ describe('MediaTransferService', () => {
       delete: jest.fn(async () => undefined),
       bucketExists: jest.fn(async () => true),
     };
-    service = new MediaTransferService(diskFileService, s3FileService);
+    azureBlobFileService = {
+      stat: jest.fn(async () => null),
+      write: jest.fn(async () => 'url'),
+      writeStream: jest.fn(async () => 'url'),
+      readStream: jest.fn(),
+      copy: jest.fn(async () => undefined),
+      delete: jest.fn(async () => undefined),
+      containerExists: jest.fn(async () => true),
+      accountName: jest.fn(() => 'acct'),
+    };
+    service = new MediaTransferService(diskFileService, s3FileService, azureBlobFileService);
   });
 
   describe('copy', () => {
@@ -102,6 +115,87 @@ describe('MediaTransferService', () => {
       await service.copy(src, s3At('b', 'upload.txt'), { sourceSize: 3, contentType: 'text/plain' });
 
       expect(s3FileService.writeStream).toHaveBeenCalledWith('b:upload.txt', expect.anything(), { region: 'r', contentType: 'text/plain', contentLength: 3 });
+    });
+  });
+
+  describe('copy with Azure', () => {
+    it('uploads a disk file to Azure, passing the size and content type', async () => {
+      const src = diskAt('to-azure.txt');
+      fs.writeFileSync(src.absolutePath, 'abc');
+      azureBlobFileService.writeStream.mockImplementation(consume);
+
+      await service.copy(src, azureAt('c', 'to-azure.txt'), { sourceSize: 3, contentType: 'text/plain' });
+
+      expect(azureBlobFileService.writeStream).toHaveBeenCalledWith('c:to-azure.txt', expect.anything(), { contentType: 'text/plain', contentLength: 3 });
+    });
+
+    it('downloads an Azure blob to disk through an atomic write', async () => {
+      azureBlobFileService.readStream.mockResolvedValue(Readable.from([Buffer.from('from-azure')]));
+      const dst = diskAt('from-azure.txt');
+
+      await service.copy(azureAt('c', 'from-azure.txt'), dst, { sourceSize: 10 });
+
+      expect(fs.readFileSync(dst.absolutePath, 'utf8')).toBe('from-azure');
+      expect(diskFileService.writeMediaStreamWithMetadata).toHaveBeenCalledWith(expect.stringMatching(/\.migrating-/), expect.anything());
+      expect(fs.readdirSync(workDir).filter(f => f.includes('migrating'))).toEqual([]);
+    });
+
+    it('streams S3 to Azure and Azure to S3', async () => {
+      s3FileService.readStream.mockResolvedValue(Readable.from([Buffer.from('x')]));
+      azureBlobFileService.writeStream.mockImplementation(consume);
+      await service.copy(s3At('a', 'k'), azureAt('c', 'k'), { sourceSize: 1, contentType: 'image/png' });
+      expect(s3FileService.readStream).toHaveBeenCalledWith('a:k', { region: 'r' });
+      expect(azureBlobFileService.writeStream).toHaveBeenCalledWith('c:k', expect.anything(), { contentType: 'image/png', contentLength: 1 });
+      expect(s3FileService.copy).not.toHaveBeenCalled();
+
+      azureBlobFileService.readStream.mockResolvedValue(Readable.from([Buffer.from('x')]));
+      s3FileService.writeStream.mockImplementation(consume);
+      await service.copy(azureAt('c', 'k'), s3At('b', 'k'), { sourceSize: 1 });
+      expect(s3FileService.writeStream).toHaveBeenCalledWith('b:k', expect.anything(), { region: 'r', contentType: undefined, contentLength: 1 });
+    });
+
+    it('copies Azure to Azure server-side', async () => {
+      await service.copy(azureAt('c1', 'k'), azureAt('c2', 'k'), { sourceSize: 1, contentType: 'image/png' });
+      expect(azureBlobFileService.copy).toHaveBeenCalledWith('c1:k', 'c2:k', { contentType: 'image/png' });
+      expect(azureBlobFileService.readStream).not.toHaveBeenCalled();
+    });
+
+    it('Azure to Azure: a failed copy is a target problem when the source can be read, and a source problem when it cannot', async () => {
+      azureBlobFileService.copy.mockRejectedValue({ statusCode: 403 });
+      azureBlobFileService.stat.mockResolvedValue({ size: 1 });
+      await expect(service.copy(azureAt('c1', 'k'), azureAt('c2', 'k'), { sourceSize: 1 })).rejects.toMatchObject({ code: 'TARGET_WRITE_DENIED' });
+
+      azureBlobFileService.stat.mockRejectedValue({ statusCode: 403 });
+      await expect(service.copy(azureAt('c1', 'k'), azureAt('c2', 'k'), { sourceSize: 1 })).rejects.toMatchObject({ code: 'SOURCE_READ_DENIED' });
+
+      azureBlobFileService.stat.mockResolvedValue(null);
+      await expect(service.copy(azureAt('c1', 'k'), azureAt('c2', 'k'), { sourceSize: 1 })).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' });
+    });
+
+    it('S3 to Azure: an Azure write denial is a target problem once the source is readable', async () => {
+      s3FileService.readStream.mockResolvedValue(Readable.from([Buffer.from('x')]));
+      azureBlobFileService.writeStream.mockRejectedValue({ statusCode: 403, code: 'AuthorizationPermissionMismatch' });
+      s3FileService.stat.mockResolvedValue({ size: 1 });
+      await expect(service.copy(s3At('a', 'k'), azureAt('c', 'k'), { sourceSize: 1 })).rejects.toMatchObject({ code: 'TARGET_WRITE_DENIED' });
+    });
+
+    it('Azure to disk: a missing blob is SOURCE_NOT_FOUND', async () => {
+      azureBlobFileService.readStream.mockRejectedValue({ statusCode: 404, code: 'BlobNotFound' });
+      await expect(service.copy(azureAt('c', 'k'), diskAt('out.txt'), { sourceSize: 1 })).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' });
+    });
+
+    it('Azure to disk: a 403 on read is a source problem', async () => {
+      azureBlobFileService.readStream.mockRejectedValue({ statusCode: 403 });
+      await expect(service.copy(azureAt('c', 'k'), diskAt('out.txt'), { sourceSize: 1 })).rejects.toMatchObject({ code: 'SOURCE_READ_DENIED' });
+    });
+
+    it('compares and removes Azure files', async () => {
+      fs.writeFileSync(diskAt('az-compare.txt').absolutePath, 'abcd');
+      azureBlobFileService.readStream.mockImplementation(async () => Readable.from([Buffer.from('abcd')]));
+      await expect(service.sameContent(diskAt('az-compare.txt'), azureAt('c', 'k'))).resolves.toBe(true);
+
+      await service.delete(azureAt('c', 'k'));
+      expect(azureBlobFileService.delete).toHaveBeenCalledWith('c:k');
     });
   });
 
@@ -232,6 +326,49 @@ describe('MediaTransferService', () => {
       s3FileService.bucketExists.mockRejectedValue({ name: 'AccessDenied' });
       await expect(service.assertBucketReachable(s3At('a', 'k'), 'source')).rejects.toMatchObject({ code: 'SOURCE_READ_DENIED' });
       await expect(service.assertBucketReachable(s3At('a', 'k'), 'target')).rejects.toMatchObject({ code: 'TARGET_WRITE_DENIED' });
+    });
+  });
+
+  describe('assertBucketReachable for Azure', () => {
+    it('passes when the container exists', async () => {
+      await expect(service.assertBucketReachable(azureAt('media', 'k'), 'target')).resolves.toBeUndefined();
+      expect(azureBlobFileService.containerExists).toHaveBeenCalledWith('media');
+      expect(s3FileService.bucketExists).not.toHaveBeenCalled();
+    });
+
+    it('names the container and the storage account when the container is missing', async () => {
+      azureBlobFileService.containerExists.mockResolvedValue(false);
+      await expect(service.assertBucketReachable(azureAt('typo', 'k'), 'target')).rejects.toMatchObject({
+        code: 'BUCKET_NOT_FOUND',
+        message: 'Container "typo" does not exist in storage account "acct". Check the provider\'s bucketName.',
+      });
+    });
+
+    it('reports an unconfigured account instead of a missing container', async () => {
+      azureBlobFileService.containerExists.mockRejectedValue(new Error(ERROR_MESSAGES.AZURE_STORAGE_NOT_CONFIGURED));
+      await expect(service.assertBucketReachable(azureAt('media', 'k'), 'target')).rejects.toMatchObject({ code: 'AZURE_CREDENTIALS_MISSING' });
+    });
+
+    it('reports a permission problem on the right side', async () => {
+      azureBlobFileService.containerExists.mockRejectedValue({ statusCode: 403 });
+      await expect(service.assertBucketReachable(azureAt('media', 'k'), 'source')).rejects.toMatchObject({ code: 'SOURCE_READ_DENIED' });
+    });
+  });
+
+  describe('probeWritable on Azure', () => {
+    it('writes, reads back and removes a test file in the same container', async () => {
+      azureBlobFileService.stat.mockImplementation(async (p: string) => (p.startsWith('media:.solidx-migration-probe-') ? { size: 1 } : null));
+
+      await service.probeWritable(azureAt('media', 'x.png'));
+
+      expect(azureBlobFileService.write).toHaveBeenCalledWith(expect.stringMatching(/^media:\.solidx-migration-probe-/), expect.any(Buffer));
+      expect(azureBlobFileService.delete).toHaveBeenCalledWith(expect.stringMatching(/^media:\.solidx-migration-probe-/));
+    });
+
+    it('fails with DELETE_DENIED when the test file cannot be removed', async () => {
+      azureBlobFileService.stat.mockResolvedValue({ size: 1 });
+      azureBlobFileService.delete.mockRejectedValue({ statusCode: 403 });
+      await expect(service.probeWritable(azureAt('media', 'x.png'))).rejects.toMatchObject({ code: 'DELETE_DENIED' });
     });
   });
 
