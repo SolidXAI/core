@@ -174,13 +174,13 @@ describe('filesystem media confinement (real filesystem)', () => {
   });
 
   it('shared deletion refuses an outside path even after a row has been removed', async () => {
-    const storage = new MediaFileStorageService({} as any, disk, {} as any, {} as any, { exists: async () => false } as any);
+    const storage = new MediaFileStorageService({} as any, disk, {} as any, {} as any, { exists: async () => false } as any, {} as any);
     await expect(storage.deleteFile({ id: 1, relativeUri: '../outside/sentinel.txt' } as any, field.mediaStorageProvider)).resolves.toBe(false);
     expect(await fs.readFile(path.join(outside, 'sentinel.txt'), 'utf8')).toBe('unchanged');
   });
 
   it('rechecks migration paths at I/O time, including symlinks planted after planning', async () => {
-    const transfer = new MediaTransferService(disk, {} as any);
+    const transfer = new MediaTransferService(disk, {} as any, {} as any);
     const source = { kind: 'disk' as const, absolutePath: resolveDiskMediaPath('source.txt') };
     await fs.writeFile(source.absolutePath, 'safe source');
     const planned = resolveDiskMediaPath('linked/sentinel.txt');
@@ -363,7 +363,7 @@ describe('filesystem media confinement (real filesystem)', () => {
       yield 'copied bytes';
       await fs.writeFile(target.absolutePath, 'concurrent upload');
     })()) };
-    const transfer = new MediaTransferService(disk, s3);
+    const transfer = new MediaTransferService(disk, s3, {} as any);
     await expect(transfer.copy({ kind: 's3', bucket: 'test', key: 'x', region: 'r' }, target, { sourceSize: 12 }))
       .rejects.toMatchObject({ code: 'TARGET_KEY_CONFLICT' });
     expect(await fs.readFile(target.absolutePath, 'utf8')).toBe('concurrent upload');
@@ -375,7 +375,7 @@ describe('filesystem media confinement (real filesystem)', () => {
     await fs.writeFile(target.absolutePath, 'old target');
     const before = await disk.statMedia(target.absolutePath);
     const s3: any = { readStream: async () => bytes() };
-    const transfer = new MediaTransferService(disk, s3);
+    const transfer = new MediaTransferService(disk, s3, {} as any);
     await transfer.copy({ kind: 's3', bucket: 'test', key: 'x', region: 'r' }, target, { sourceSize: 14, replaceTarget: before.identity });
     expect(await fs.readFile(target.absolutePath, 'utf8')).toBe('uploaded bytes');
     expect(await fs.readdir(getPublicMediaStorageDir())).toEqual(['target.txt']);
@@ -398,7 +398,7 @@ describe('filesystem media confinement (real filesystem)', () => {
       fsSync.writeFileSync(temp, 'replacement staging file');
       throw new Error('publication failed');
     });
-    const transfer = new MediaTransferService(disk, { readStream: async () => bytes() } as any);
+    const transfer = new MediaTransferService(disk, { readStream: async () => bytes() } as any, {} as any);
     await expect(transfer.copy({ kind: 's3', bucket: 'test', key: 'x', region: 'r' },
       { kind: 'disk', absolutePath: resolveDiskMediaPath('target.txt') }, { sourceSize: 14 })).rejects.toThrow('publication failed');
     expect(await fs.readFile(staging, 'utf8')).toBe('replacement staging file');

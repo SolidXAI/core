@@ -1,3 +1,4 @@
+import { ERROR_MESSAGES } from 'src/constants/error-messages';
 import { MigrationError, toMigrationError } from './migration-error';
 
 describe('toMigrationError', () => {
@@ -26,6 +27,28 @@ describe('toMigrationError', () => {
     const err = toMigrationError(new Error('S3 Client not initialized. Please check the S3 configuration.'), 'target', 'a');
     expect(err.code).toBe('S3_CREDENTIALS_MISSING');
     expect(err.message).toContain('S3_AWS_ACCESS_KEY');
+  });
+
+  it('maps Azure access errors like S3 ones, keeping the phase-specific codes', () => {
+    for (const denied of [{ statusCode: 403 }, { code: 'AuthorizationPermissionMismatch' }, { code: 'AuthorizationFailure' }]) {
+      expect(toMigrationError(denied, 'source', 'a').code).toBe('SOURCE_READ_DENIED');
+      expect(toMigrationError(denied, 'target', 'a').code).toBe('TARGET_WRITE_DENIED');
+      const del = toMigrationError(denied, 'target', 'a', 'delete');
+      expect(del.code).toBe('DELETE_DENIED');
+      expect(del.message).toContain('Storage Blob Data Contributor');
+    }
+  });
+
+  it('maps a missing Azure container', () => {
+    expect(toMigrationError({ code: 'ContainerNotFound', statusCode: 404, message: 'x' }, 'target', 'container "c"').code).toBe('BUCKET_NOT_FOUND');
+  });
+
+  it('maps an unconfigured Azure account or unavailable identity', () => {
+    const notConfigured = toMigrationError(new Error(ERROR_MESSAGES.AZURE_STORAGE_NOT_CONFIGURED), 'target', 'a');
+    expect(notConfigured.code).toBe('AZURE_CREDENTIALS_MISSING');
+    expect(notConfigured.message).toContain('AZURE_STORAGE_CONNECTION_STRING');
+    const unavailable = toMigrationError(Object.assign(new Error('no cred'), { name: 'CredentialUnavailableError' }), 'source', 'a');
+    expect(unavailable.code).toBe('AZURE_CREDENTIALS_MISSING');
   });
 
   it('keeps an existing MigrationError as it is', () => {

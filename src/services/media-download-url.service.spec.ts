@@ -6,9 +6,12 @@ describe('MediaDownloadUrlService.buildFullUrl', () => {
   const privateDisk = { id: 2, name: 'fs-private', type: 'filesystem', isPublic: false } as any;
   const s3 = { id: 3, name: 's3', type: 'aws-s3', bucketName: 'bucket-a', region: 'ap-south-1', isPublic: true, signedUrlExpiry: 60 } as any;
   const privateS3 = { ...s3, id: 4, isPublic: false, signedUrlExpiry: 30 };
+  const azure = { id: 5, name: 'azure', type: 'azure-blob-storage', bucketName: 'container-a', isPublic: true, signedUrlExpiry: 60 } as any;
+  const privateAzure = { ...azure, id: 6, isPublic: false, signedUrlExpiry: 2 };
 
   let jwtService: any;
   let s3FileService: any;
+  let azureBlobFileService: any;
   let diskFileService: any;
   let settingService: any;
   let service: MediaDownloadUrlService;
@@ -16,9 +19,10 @@ describe('MediaDownloadUrlService.buildFullUrl', () => {
   beforeEach(() => {
     jwtService = { signAsync: jest.fn(async () => 'signed-token') };
     s3FileService = { getUrl: jest.fn(async (path: string) => `https://s3/${path}`) };
+    azureBlobFileService = { getUrl: jest.fn(async (path: string, options?: any) => `https://azure/${path}${options?.expiresIn > 0 ? '?sas' : ''}`) };
     diskFileService = { getUrl: jest.fn(async (path: string) => `/disk/${path}`) };
     settingService = { getConfigValue: jest.fn((key: string) => (key === 'baseUrl' ? 'https://app.example/' : 'secret')) };
-    service = new MediaDownloadUrlService(jwtService, s3FileService, diskFileService, settingService, { get: () => 'ap-south-1' } as any);
+    service = new MediaDownloadUrlService(jwtService, s3FileService, diskFileService, settingService, { get: () => 'ap-south-1' } as any, azureBlobFileService);
   });
 
   it('builds a disk link for a public filesystem row', async () => {
@@ -39,6 +43,25 @@ describe('MediaDownloadUrlService.buildFullUrl', () => {
     expect(s3FileService.getUrl).toHaveBeenCalledWith('bucket-a:c.png', expect.objectContaining({ expiresIn: 30 * 60 }));
   });
 
+  it('builds a plain Azure blob link for a public Azure row', async () => {
+    const url = await service.buildFullUrl({ id: 20, relativeUri: 'e.png', mediaStorageProviderMetadata: azure } as any);
+    expect(url).toBe('https://azure/container-a:e.png');
+    expect(azureBlobFileService.getUrl).toHaveBeenCalledWith('container-a:e.png', { expiresIn: 0 });
+    expect(s3FileService.getUrl).not.toHaveBeenCalled();
+  });
+
+  it('gives a SAS link with the expiry in seconds for a private Azure row', async () => {
+    const url = await service.buildFullUrl({ id: 21, relativeUri: 'f.png', mediaStorageProviderMetadata: privateAzure } as any);
+    expect(url).toBe('https://azure/container-a:f.png?sas');
+    expect(azureBlobFileService.getUrl).toHaveBeenCalledWith('container-a:f.png', { expiresIn: 2 * 60 });
+  });
+
+  it('falls back to the token link for a private Azure row with no container', async () => {
+    const url = await service.buildFullUrl({ id: 22, relativeUri: 'g.png', mediaStorageProviderMetadata: { ...privateAzure, bucketName: '' } } as any);
+    expect(url).toBe('https://app.example/api/media/22/download?token=signed-token');
+    expect(azureBlobFileService.getUrl).not.toHaveBeenCalled();
+  });
+
   it('gives an app-served token link for a private filesystem row', async () => {
     const url = await service.buildFullUrl({ id: 13, relativeUri: 'd.png', mediaStorageProviderMetadata: privateDisk } as any);
     expect(url).toBe('https://app.example/api/media/13/download?token=signed-token');
@@ -57,6 +80,6 @@ describe('MediaDownloadUrlService.buildFullUrl', () => {
 
   it('returns the stored name, with a warning, for a row with no provider or an unknown type', async () => {
     expect(await service.buildFullUrl({ id: 3, relativeUri: 'x.png' } as any)).toBe('x.png');
-    expect(await service.buildFullUrl({ id: 4, relativeUri: 'y.png', mediaStorageProviderMetadata: { type: 'azure-blob-storage' } } as any)).toBe('y.png');
+    expect(await service.buildFullUrl({ id: 4, relativeUri: 'y.png', mediaStorageProviderMetadata: { type: 'gcs' } } as any)).toBe('y.png');
   });
 });
