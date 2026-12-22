@@ -21,6 +21,11 @@ export class MenuItemMetadata extends CommonEntity {
 
     @Index()
     @ManyToOne(() => MenuItemMetadata, { nullable: true })
+    @JoinColumn({ name: 'menu_group_id', referencedColumnName: 'id' })
+    menuGroup: MenuItemMetadata | null;
+
+    @Index()
+    @ManyToOne(() => MenuItemMetadata, { nullable: true })
     @JoinColumn({ referencedColumnName: 'id' })
     parentMenuItem: MenuItemMetadata;
 

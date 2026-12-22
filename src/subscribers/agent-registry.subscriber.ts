@@ -146,6 +146,8 @@ export class AgentRegistrySubscriber implements EntitySubscriberInterface<AgentR
     }
 
     private async writeAgent(agent: AgentRegistry): Promise<void> {
+        // Proposed agents are unconfirmed suggestions; they reach module metadata once moved to draft.
+        if (agent.status === 'proposed') return;
         const moduleName = agent.module?.name;
         if (!moduleName) throw new Error(`Module not found for agent ${agent.name}`);
         if (moduleName === SOLID_CORE_MODULE_NAME) return;

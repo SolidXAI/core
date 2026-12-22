@@ -232,4 +232,30 @@ describe('AgentHub registry subscribers', () => {
         }
     });
 
+    it('skips proposed agents on insert and update, then writes them once they become draft', async () => {
+        const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'agenthub-proposed-'));
+        const file = path.join(directory, 'module-metadata.json');
+        try {
+            await fs.writeFile(file, JSON.stringify({ agenthubAgents: [] }));
+            const helper = { getModuleMetadataFilePath: async () => file };
+            const agent = { id: 1, name: 'suggested', title: 'Suggested', status: 'proposed', costLimit: 3, module: { name: 'example-module' }, tags: [] };
+            const manager = { getRepository: () => ({ findOne: async () => ({ ...agent }) }) };
+            const subscriber = new AgentRegistrySubscriber({ subscribers: [] } as any, helper as any);
+
+            await subscriber.afterInsert({ entity: { id: 1 }, manager } as any);
+            await subscriber.beforeUpdate({ entity: { id: 1 }, manager } as any);
+            await subscriber.afterUpdate({ entity: { id: 1 }, manager } as any);
+            expect(JSON.parse(await fs.readFile(file, 'utf8')).agenthubAgents).toEqual([]);
+
+            agent.status = 'draft';
+            await subscriber.beforeUpdate({ entity: { id: 1 }, manager } as any);
+            await subscriber.afterUpdate({ entity: { id: 1 }, manager } as any);
+            expect(JSON.parse(await fs.readFile(file, 'utf8')).agenthubAgents).toEqual([
+                expect.objectContaining({ name: 'suggested', title: 'Suggested', moduleUserKey: 'example-module' }),
+            ]);
+        } finally {
+            await fs.rm(directory, { recursive: true, force: true });
+        }
+    });
+
 });
