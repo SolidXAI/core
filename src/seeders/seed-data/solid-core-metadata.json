@@ -5,7 +5,7 @@
     "description": "Solid Core Module",
     "defaultDataSource": "default",
     "menuIconUrl": "media-files-storage/solid-core-menu-icon.png",
-    "menuSequenceNumber": 1,
+    "menuSequenceNumber": 0,
     "isSystem": true,
     "models": [
       {
@@ -2050,6 +2050,22 @@
             "relationCoModelSingularName": "moduleMetadata",
             "relationCreateInverse": false,
             "relationCascade": "cascade",
+            "relationModelModuleName": "solid-core",
+            "isSystem": true
+          },
+          {
+            "name": "menuGroup",
+            "displayName": "Menu Group",
+            "type": "relation",
+            "required": false,
+            "unique": false,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "relationType": "many-to-one",
+            "relationCoModelSingularName": "menuItemMetadata",
+            "relationCreateInverse": false,
+            "relationCascade": "restrict",
             "relationModelModuleName": "solid-core",
             "isSystem": true
           },
@@ -8900,6 +8916,7 @@
             "isSystem": true,
             "defaultValue": "draft",
             "selectionStaticValues": [
+              "proposed:Proposed",
               "draft:Draft",
               "active:Active",
               "disabled:Disabled"
@@ -9457,6 +9474,30 @@
             "type": "shortText",
             "ormType": "varchar",
             "isSystem": false,
+            "defaultValue": null,
+            "min": null,
+            "max": null,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "isUserKey": false,
+            "enableAuditTracking": true,
+            "isPrimaryKey": false
+          },
+          {
+            "name": "proposalSessionId",
+            "displayName": "Proposal Session ID",
+            "description": "Agent chat session in which SolidX Native proposed this agent.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": true,
             "defaultValue": null,
             "min": null,
             "max": null,
@@ -14399,6 +14440,19 @@
       "modelUserKey": "agentRegistry"
     },
     {
+      "displayName": "Agents Hub",
+      "name": "agentRegistry-hub-action",
+      "type": "custom",
+      "domain": "",
+      "context": "",
+      "customComponent": "/admin/core/solid-core/agent-registry/hub",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentRegistry"
+    },
+    {
       "displayName": "Agent Tool Registry List Action",
       "name": "agentToolRegistry-list-action",
       "type": "solid",
@@ -14922,10 +14976,29 @@
   "menus": [
     {
       "displayName": "App Builder",
+      "name": "app-builder-menu-group",
+      "sequenceNumber": 1,
+      "actionUserKey": "",
+      "moduleUserKey": "solid-core",
+      "parentMenuItemUserKey": "",
+      "iconName": "media-files-storage/solid-core-menu-icon.png"
+    },
+    {
+      "displayName": "Agent Builder",
+      "name": "agent-builder-menu-group",
+      "sequenceNumber": 2,
+      "actionUserKey": "",
+      "moduleUserKey": "solid-core",
+      "parentMenuItemUserKey": "",
+      "iconName": "media-files-storage/agent-builder-menu-icon.png"
+    },
+    {
+      "displayName": "App Builder",
       "name": "appBuilder-menu-item",
       "sequenceNumber": 1,
       "actionUserKey": "",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "app_registration"
     },
@@ -14935,6 +15008,7 @@
       "sequenceNumber": 2,
       "actionUserKey": "",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "space_dashboard"
     },
@@ -14944,6 +15018,7 @@
       "sequenceNumber": 1,
       "actionUserKey": "moduleMetadata-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "appBuilder-menu-item",
       "iconName": "view_module"
     },
@@ -14953,6 +15028,7 @@
       "sequenceNumber": 2,
       "actionUserKey": "modelMetadata-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "appBuilder-menu-item",
       "iconName": "table_rows"
     },
@@ -14962,6 +15038,7 @@
       "sequenceNumber": 3,
       "actionUserKey": "fieldMetadata-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "appBuilder-menu-item",
       "iconName": "label"
     },
@@ -14971,6 +15048,7 @@
       "sequenceNumber": 4,
       "actionUserKey": "datasource-management-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "appBuilder-menu-item",
       "iconName": "storage"
     },
@@ -14980,6 +15058,7 @@
       "sequenceNumber": 1,
       "actionUserKey": "menuItemMetadata-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "layoutBuilder-menu-item",
       "iconName": "menu"
     },
@@ -14989,6 +15068,7 @@
       "sequenceNumber": 2,
       "actionUserKey": "viewMetadata-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "layoutBuilder-menu-item",
       "iconName": "pageview"
     },
@@ -14998,6 +15078,7 @@
       "sequenceNumber": 3,
       "actionUserKey": "actionMetadata-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "layoutBuilder-menu-item",
       "iconName": "bolt"
     },
@@ -15007,6 +15088,7 @@
       "sequenceNumber": 5,
       "actionUserKey": "userViewMetadata-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "layoutBuilder-menu-item",
       "iconName": "person"
     },
@@ -15016,6 +15098,7 @@
       "sequenceNumber": 3,
       "actionUserKey": "",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "perm_media"
     },
@@ -15025,6 +15108,7 @@
       "sequenceNumber": 1,
       "actionUserKey": "media-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "mediaManagement-menu-item",
       "iconName": "perm_media"
     },
@@ -15034,6 +15118,7 @@
       "sequenceNumber": 2,
       "actionUserKey": "mediaStorageProviderMetadata-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "mediaManagement-menu-item",
       "iconName": "cloud"
     },
@@ -15043,6 +15128,7 @@
       "sequenceNumber": 3,
       "actionUserKey": "mediaMigrationJob-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "mediaManagement-menu-item",
       "iconName": "swap_horiz"
     },
@@ -15052,6 +15138,7 @@
       "sequenceNumber": 4,
       "actionUserKey": "mediaMigrationItem-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "mediaManagement-menu-item",
       "iconName": "description"
     },
@@ -15061,6 +15148,7 @@
       "sequenceNumber": 4,
       "actionUserKey": "",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "manage_accounts"
     },
@@ -15070,6 +15158,7 @@
       "sequenceNumber": 1,
       "actionUserKey": "user-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "iam-menu-item",
       "iconName": "person"
     },
@@ -15079,6 +15168,7 @@
       "sequenceNumber": 2,
       "actionUserKey": "roleMetadata-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "iam-menu-item",
       "iconName": "admin_panel_settings"
     },
@@ -15088,6 +15178,7 @@
       "sequenceNumber": 3,
       "actionUserKey": "permissionMetadata-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "iam-menu-item",
       "iconName": "key"
     },
@@ -15097,6 +15188,7 @@
       "sequenceNumber": 4,
       "actionUserKey": "securityRule-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "iam-menu-item",
       "iconName": "gavel"
     },
@@ -15106,6 +15198,7 @@
       "sequenceNumber": 5,
       "actionUserKey": "userActivityHistory-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "iam-menu-item",
       "iconName": "history"
     },
@@ -15115,6 +15208,7 @@
       "sequenceNumber": 5,
       "actionUserKey": "",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "low_priority"
     },
@@ -15124,6 +15218,7 @@
       "sequenceNumber": 1,
       "actionUserKey": "solid-core-queue-health-dashboard-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "queues-menu-item",
       "iconName": "analytics"
     },
@@ -15133,6 +15228,7 @@
       "sequenceNumber": 2,
       "actionUserKey": "mqMessageQueue-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "queues-menu-item",
       "iconName": "dns"
     },
@@ -15142,6 +15238,7 @@
       "sequenceNumber": 3,
       "actionUserKey": "mqMessage-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "queues-menu-item",
       "iconName": "message"
     },
@@ -15151,6 +15248,7 @@
       "sequenceNumber": 6,
       "actionUserKey": "",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "notification_add"
     },
@@ -15160,6 +15258,7 @@
       "sequenceNumber": 1,
       "actionUserKey": "emailTemplate-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "notification-menu-item",
       "iconName": "email"
     },
@@ -15169,6 +15268,7 @@
       "sequenceNumber": 2,
       "actionUserKey": "smsTemplate-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "notification-menu-item",
       "iconName": "sms"
     },
@@ -15178,6 +15278,7 @@
       "sequenceNumber": 7,
       "actionUserKey": "",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "more_horiz"
     },
@@ -15187,6 +15288,7 @@
       "sequenceNumber": 1,
       "actionUserKey": "listOfValues-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "other-menu-item",
       "iconName": "list"
     },
@@ -15196,6 +15298,7 @@
       "sequenceNumber": 2,
       "actionUserKey": "scheduledJob-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "other-menu-item",
       "iconName": "event_repeat"
     },
@@ -15205,6 +15308,7 @@
       "sequenceNumber": 4,
       "actionUserKey": "savedFilters-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "other-menu-item",
       "iconName": "filter_list_alt"
     },
@@ -15214,6 +15318,7 @@
       "sequenceNumber": 10,
       "actionUserKey": "",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "forum"
     },
@@ -15223,6 +15328,7 @@
       "sequenceNumber": 1,
       "actionUserKey": "chatterMessage-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "chatter-menu-item",
       "iconName": "forum"
     },
@@ -15232,6 +15338,7 @@
       "sequenceNumber": 2,
       "actionUserKey": "chatterArchivedMessages-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "chatter-menu-item",
       "iconName": "inventory_2"
     },
@@ -15241,6 +15348,7 @@
       "sequenceNumber": 7,
       "actionUserKey": "locale-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "other-menu-item",
       "iconName": "language"
     },
@@ -15250,6 +15358,7 @@
       "sequenceNumber": 8,
       "actionUserKey": "importTransaction-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "other-menu-item",
       "iconName": "upload_file"
     },
@@ -15259,6 +15368,7 @@
       "sequenceNumber": 9,
       "actionUserKey": "settings-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "settings"
     },
@@ -15268,6 +15378,7 @@
       "sequenceNumber": 1,
       "actionUserKey": "modelSequence-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "other-menu-item",
       "iconName": "format_list_numbered"
     },
@@ -15277,17 +15388,9 @@
       "sequenceNumber": 42,
       "actionUserKey": "dashboardUserLayout-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "dashboard_customize"
-    },
-    {
-      "displayName": "Agent",
-      "name": "agent-menu-item",
-      "sequenceNumber": 8,
-      "actionUserKey": "",
-      "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "",
-      "iconName": "smart_toy"
     },
     {
       "displayName": "MCP Audit Log",
@@ -15295,7 +15398,8 @@
       "sequenceNumber": 3,
       "actionUserKey": "mcpAuditLog-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
       "iconName": "fact_check"
     },
     {
@@ -15304,6 +15408,7 @@
       "sequenceNumber": 1,
       "actionUserKey": "solid-core-home-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": ""
     },
     {
@@ -15312,6 +15417,7 @@
       "sequenceNumber": 9,
       "actionUserKey": "",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "account_tree"
     },
@@ -15321,6 +15427,7 @@
       "sequenceNumber": 1,
       "actionUserKey": "workflowDefinition-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "workflow-menu-item",
       "iconName": "schema"
     },
@@ -15330,6 +15437,7 @@
       "sequenceNumber": 2,
       "actionUserKey": "workflowExecution-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "workflow-menu-item",
       "iconName": "play_circle"
     },
@@ -15339,6 +15447,7 @@
       "sequenceNumber": 3,
       "actionUserKey": "workflowTriggerExecution-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "workflow-menu-item",
       "iconName": "bolt"
     },
@@ -15348,6 +15457,7 @@
       "sequenceNumber": 9,
       "actionUserKey": "secret-list-action",
       "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
       "parentMenuItemUserKey": "other-menu-item",
       "iconName": "key"
     },
@@ -15357,16 +15467,18 @@
       "sequenceNumber": 1,
       "actionUserKey": "agent-dashboard-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
       "iconName": "dashboard"
     },
     {
       "displayName": "Agents",
       "name": "agentRegistry-menu-item",
       "sequenceNumber": 2,
-      "actionUserKey": "agentRegistry-list-action",
+      "actionUserKey": "agentRegistry-hub-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
       "iconName": "smart_toy"
     },
     {
@@ -15375,7 +15487,8 @@
       "sequenceNumber": 3,
       "actionUserKey": "agentToolRegistry-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
       "iconName": "build"
     },
     {
@@ -15384,7 +15497,8 @@
       "sequenceNumber": 4,
       "actionUserKey": "agentSkillRegistry-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
       "iconName": "psychology"
     },
     {
@@ -15393,7 +15507,8 @@
       "sequenceNumber": 6,
       "actionUserKey": "agentProcess-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
       "iconName": "dns"
     },
     {
@@ -15402,7 +15517,8 @@
       "sequenceNumber": 5,
       "actionUserKey": "agentSession-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
       "iconName": "chat"
     },
     {
@@ -15411,7 +15527,8 @@
       "sequenceNumber": 7,
       "actionUserKey": "agentSession-inbox-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
       "iconName": "inbox"
     },
     {
@@ -15420,7 +15537,8 @@
       "sequenceNumber": 9,
       "actionUserKey": "agentConfigVersion-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
       "iconName": "history"
     },
     {
@@ -15429,7 +15547,8 @@
       "sequenceNumber": 8,
       "actionUserKey": "agentHubTag-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
       "iconName": "sell"
     },
     {
@@ -15438,7 +15557,8 @@
       "sequenceNumber": 7,
       "actionUserKey": "agentHumanRequest-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
       "iconName": "forum"
     },
     {
@@ -15447,7 +15567,8 @@
       "sequenceNumber": 10,
       "actionUserKey": "agentUserMemory-list-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
       "iconName": "psychology"
     }
   ],
@@ -18120,6 +18241,13 @@
           {
             "type": "field",
             "attrs": {
+              "name": "menuGroup",
+              "isSearchable": true
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
               "name": "parentMenuItem",
               "isSearchable": true
             }
@@ -18238,6 +18366,12 @@
                             "type": "field",
                             "attrs": {
                               "name": "module"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "menuGroup"
                             }
                           },
                           {
@@ -27103,6 +27237,7 @@
               "isSearchable": true,
               "viewWidget": "PillWidget",
               "pillColorMap": {
+                "proposed": "#7c3aed",
                 "draft": "#d97706",
                 "active": "#16a34a",
                 "disabled": "#dc2626",
@@ -32289,6 +32424,10 @@
     {
       "name": "default-aws-s3",
       "type": "aws-s3"
+    },
+    {
+      "name": "default-azure-blob-storage",
+      "type": "azure-blob-storage"
     }
   ],
   "checksums": [],

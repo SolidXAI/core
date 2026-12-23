@@ -68,7 +68,7 @@ function firstLine(text: string): string {
 export async function runIndependent(opts: RunnerOptions): Promise<void> {
   const startedAt = Date.now();
   const registry = createDefaultStepRegistry();
-  const engine = new TestingEngine(registry, opts.defaults);
+  const engine = new TestingEngine(registry, opts.defaults, (error) => !opts.signal?.aborted && !(error instanceof RunCanceledError));
 
   // 1. Load and validate. Problems are per scenario or per setup, so one broken one fails only itself.
   // The reset scenario is setup, not a scenario: it is never selected, run on its own, or counted. It brings an iPhone with no

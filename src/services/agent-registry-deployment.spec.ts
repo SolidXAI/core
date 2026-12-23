@@ -16,7 +16,7 @@ describe('agent deployment audit persistence', () => {
         draftUpdate.execute = jest.fn(async () => { agent.status = 'draft'; });
         const manager = { getRepository: () => repository, createQueryBuilder: () => draftUpdate };
         service = Object.create(AgentRegistryService.prototype);
-        Object.assign(service, { entityManager: { transaction: (callback: any) => callback(manager) } });
+        Object.assign(service, { repo: repository, entityManager: { transaction: (callback: any) => callback(manager) } });
     });
     it('saves the identified entity so subscribers receive before/after snapshots', async () => {
         const result = await service.updateDeployment(1, { runner: 'local', processCpu: 512 });
@@ -24,6 +24,11 @@ describe('agent deployment audit persistence', () => {
         expect(repository.update).not.toHaveBeenCalled();
         expect(draftUpdate.execute).toHaveBeenCalledTimes(1);
         expect(result.status).toBe('draft');
+    });
+    it('refuses an agent the user cannot see', async () => {
+        Object.assign(service, { repo: { findOne: jest.fn(async () => null) } });
+        await expect(service.updateDeployment(1, { runner: 'local' })).rejects.toThrow('Agent 1 was not found.');
+        expect(repository.save).not.toHaveBeenCalled();
     });
     it('does not save or mark Draft for an unchanged deployment', async () => {
         await service.updateDeployment(1, { runner: 'docker' });

@@ -44,7 +44,8 @@ export type RunnerOptions = {
   ui?: PlaywrightAdapterOptions;
   /** Device and app for mobile scenarios. Required when any scenario is a mobile scenario. */
   mobile?: MobileAdapterOptions;
-  defaults?: { timeoutMs?: number; retries?: number };
+  /** `retriesOverride`: `retries` was set for the whole run and wins over each scenario's own `retries`. */
+  defaults?: { timeoutMs?: number; retries?: number; retriesOverride?: boolean };
   options?: { printApiLogs?: boolean };
   /**
    * Stop the run at the first failed scenario (default `true`), also in a run with dependencies

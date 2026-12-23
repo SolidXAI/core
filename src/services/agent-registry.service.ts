@@ -7,12 +7,14 @@ import { AgentRegistry } from '../entities/agent-registry.entity';
 import { AgentRegistryRepository } from '../repository/agent-registry.repository';
 import { AgentConfigVersion } from '../entities/agent-config-version.entity';
 import { ActivateAgentRegistryDto } from '../dtos/activate-agent-registry.dto';
+import { CreateAgentRegistryDto } from '../dtos/create-agent-registry.dto';
 import { UpdateAgentDeploymentDto } from '../dtos/update-agent-deployment.dto';
 import { markActiveAgentsDraft } from './agent-config-version.service';
 import { buildAgentConfigVersionName } from '../helpers/agent-config-version-name';
 import { normalizeAgentRequiredInputs } from '../helpers/agent-required-inputs';
 import { ModuleMetadataHelperService } from '../helpers/module-metadata-helper.service';
 import { syncEntityTagsToModuleMetadataJson } from '../subscribers/agenthub-metadata-sync.util';
+import { SOLID_CORE_MODULE_NAME } from '../constants';
 
 const RESERVED_AGENT_NAMES = new Set(['solidx-native', 'testhub']);
 
@@ -20,6 +22,15 @@ function assertNotReservedName(name: any): void {
   if (typeof name === 'string' && RESERVED_AGENT_NAMES.has(name.trim().toLowerCase())) {
     throw new BadRequestException(`"${name}" is a reserved built-in agent name.`);
   }
+}
+
+const PROPOSED_AGENT_STATUS = 'proposed';
+const PROPOSED_AGENT_DEFAULT_NAME = 'proposed-agent';
+const PROPOSED_AGENT_DEFAULT_TITLE = 'Untitled agent';
+const PROPOSED_AGENT_DEFAULT_SYSTEM_PROMPT = 'You are a helpful assistant. Describe what this agent should do to refine this prompt.';
+
+function slugifyAgentName(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/g, '');
 }
 
 @Injectable()
@@ -143,7 +154,71 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
     return super.deleteMany(ids, solidRequestContext);
   }
 
+  /** Creates a `proposed` agent in solid-core with the AI settings' default models, for SolidX Native's create flow. */
+  async propose(dto: Partial<CreateAgentRegistryDto> = {}, solidRequestContext: any = {}, agentSessionId?: string): Promise<AgentRegistry> {
+    const { reasoningModelKey, fastModelKey } = this.getDefaultModelKeys();
+    const title = dto.title?.trim() || PROPOSED_AGENT_DEFAULT_TITLE;
+    const name = await this.uniqueProposedAgentName(dto.name?.trim() || dto.title?.trim() || '');
+    return this.create({
+      name,
+      title,
+      ...(dto.description?.trim() && { description: dto.description.trim() }),
+      ...(dto.iconName?.trim() && { iconName: dto.iconName.trim() }),
+      systemPrompt: dto.systemPrompt?.trim() || PROPOSED_AGENT_DEFAULT_SYSTEM_PROMPT,
+      requiredInputs: '[]',
+      reasoningModelKey,
+      fastModelKey,
+      status: PROPOSED_AGENT_STATUS,
+      ...(agentSessionId?.trim() && { proposalSessionId: agentSessionId.trim() }),
+      stepLimit: 100,
+      turnStepLimit: 20,
+      costLimit: 3,
+      moduleUserKey: SOLID_CORE_MODULE_NAME,
+    }, [], solidRequestContext);
+  }
+
+  /** Reads the reasoning (`models.default`, falling back to `models.main`) and fast models from the AI settings, as the agent editor does. */
+  private getDefaultModelKeys(): { reasoningModelKey: string; fastModelKey: string } {
+    const raw = this.settingService.getConfigValue<any>('solidXGenAiCodeBuilderConfig');
+    let config: any = {};
+    try {
+      config = (typeof raw === 'string' ? JSON.parse(raw) : raw) ?? {};
+    } catch {
+      config = {};
+    }
+    const providers = config.providers ?? {};
+    const modelKey = (entry: any): string | null => {
+      const providerId = typeof entry?.providerId === 'string' ? entry.providerId.trim() : '';
+      const model = typeof entry?.model === 'string' ? entry.model.trim() : '';
+      const apiKey = providers[providerId]?.apiKey;
+      if (!providerId || !model || typeof apiKey !== 'string' || !apiKey.trim()) return null;
+      return `${providerId}:${model}`;
+    };
+    const reasoningModelKey = modelKey(config.models?.default ?? config.models?.main);
+    const fastModelKey = modelKey(config.models?.fast);
+    if (!reasoningModelKey || !fastModelKey) {
+      throw new BadRequestException('AI settings must define a reasoning model and a fast model, each with a configured provider, before an agent can be proposed.');
+    }
+    return { reasoningModelKey, fastModelKey };
+  }
+
+  private async uniqueProposedAgentName(source: string): Promise<string> {
+    let base = slugifyAgentName(source) || PROPOSED_AGENT_DEFAULT_NAME;
+    if (RESERVED_AGENT_NAMES.has(base)) base = `${base}-agent`;
+    // Not this.repo: it hides other users' proposed agents, whose names are taken all the same.
+    const agents = this.entityManager.getRepository(AgentRegistry);
+    const isTaken = async (name: string) => !!(await agents.findOne({ where: { name }, withDeleted: true }));
+    if (!(await isTaken(base))) return base;
+    for (let suffix = 2; suffix <= 50; suffix++) {
+      const candidate = `${base}-${suffix}`;
+      if (!(await isTaken(candidate))) return candidate;
+    }
+    return `${base}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+
   async updateDeployment(id: number, dto: UpdateAgentDeploymentDto) {
+    // The transaction below reads without access rules, so check access here.
+    if (!(await this.repo.findOne({ where: { id } }))) throw new NotFoundException(`Agent ${id} was not found.`);
     return this.entityManager.transaction(async (manager) => {
       const repository = manager.getRepository(AgentRegistry);
       const agent = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
@@ -186,6 +261,9 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
       const versionRepository = manager.getRepository(AgentConfigVersion);
       const agent = await agentRepository.findOne({ where: { id } });
       if (!agent) throw new NotFoundException(`Agent ${id} was not found.`);
+      if (agent.status === PROPOSED_AGENT_STATUS) {
+        throw new BadRequestException('Create the agent as a draft before activating it.');
+      }
 
       const latestVersion = await versionRepository.findOne({
         where: { agentRegistry: { id } },

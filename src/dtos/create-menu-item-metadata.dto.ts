@@ -3,7 +3,7 @@ import { Matches } from 'class-validator';
 import { IsNotEmpty, IsInt, IsOptional, ValidateNested, IsArray } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import arrayTransformer from '../transformers/array-transformer';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UpdateRoleMetadataDto } from 'src/dtos/update-role-metadata.dto';
 
 export class CreateMenuItemMetadataDto {
@@ -27,6 +27,16 @@ export class CreateMenuItemMetadataDto {
     @IsOptional()
     @ApiProperty()
     moduleUserKey: string;
+
+    @IsOptional()
+    @IsInt()
+    @ApiPropertyOptional({ type: Number, nullable: true })
+    menuGroupId?: number | null;
+
+    @IsOptional()
+    @IsString()
+    @ApiPropertyOptional({ type: String, nullable: true })
+    menuGroupUserKey?: string | null;
 
     @IsOptional()
     @IsInt()

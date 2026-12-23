@@ -11,6 +11,7 @@ import { PollerService } from 'src/services/poller.service';
 import { toMobileAdapterOptions } from '../../testing/adapters/mobile/run-options';
 import { runFromMetadata } from '../../testing/runner/run-from-metadata';
 import { registerRunCancellation, releaseRunCancellation } from '../../testing/runner/run-cancellation';
+import { resolveRunRetries } from '../../testing/runner/resolve-retries';
 import { getRunFrameSink } from '../../testing/runner/run-live-frames';
 import { readScenarioFiles, readScenariosFile } from '../../testing/runner/read-scenarios-file';
 import {
@@ -134,6 +135,7 @@ export class TestRunQueueSubscriberDatabase extends DatabaseSubscriber<TestRunJo
                 mobile: p.mobile ? toMobileAdapterOptions(p.mobile, { recordVideo: p.recordVideo, capture: p.capture, healing: p.healing }) : undefined,
                 options: { printApiLogs: p.printApiLogs ?? true },
                 failFast: p.failFast,
+                defaults: { retries: resolveRunRetries(p.retries), retriesOverride: p.retries !== undefined && p.retries !== null && (p.retries as unknown) !== '' },
                 keepVideo: p.keepVideo,
                 externalRunId: p.externalRunId,
                 resolveSecrets: (keys) => resolveWithAliases(keys, p.secretAliases, (names) => this.secretService.resolveAvailable(names)),

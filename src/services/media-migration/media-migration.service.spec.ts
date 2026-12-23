@@ -85,6 +85,52 @@ describe('MediaMigrationService S3 preflight', () => {
     expect(publisher.publish).not.toHaveBeenCalled();
   });
 
+  describe('Azure providers', () => {
+    const originals = { source: { ...source }, target: { ...target } };
+    const asAzure = (provider: any, bucketName: string) => Object.assign(provider, { type: 'azure-blob-storage', bucketName, region: null });
+
+    afterEach(() => {
+      Object.assign(source, originals.source);
+      Object.assign(target, originals.target);
+    });
+
+    it('accepts Azure providers, previews with container checks and probes the target on create', async () => {
+      asAzure(source, 'media-a');
+      asAzure(target, 'media-b');
+
+      await expect(service.preview(request)).resolves.toMatchObject({ totalFiles: 0 });
+      expect(transfer.assertBucketReachable).toHaveBeenCalledWith(expect.objectContaining({ kind: 'azure', container: 'media-a' }), 'source');
+      expect(transfer.assertBucketReachable).toHaveBeenCalledWith(expect.objectContaining({ kind: 'azure', container: 'media-b' }), 'target');
+
+      await expect(service.create(request)).resolves.toMatchObject({ id: 3, status: 'pending' });
+      expect(transfer.probeWritable).toHaveBeenCalledWith(expect.objectContaining({ kind: 'azure', container: 'media-b' }));
+    });
+
+    it('warns that no files are copied when both providers share a container', async () => {
+      asAzure(source, 'media-a');
+      asAzure(target, 'media-a');
+      await expect(service.preview(request)).resolves.toMatchObject({
+        warnings: [expect.stringContaining('No files are copied')],
+      });
+    });
+
+    it('does not treat an S3 bucket and an Azure container with the same name as the same place', async () => {
+      asAzure(target, 'source-bucket');
+      const preview: any = await service.preview(request);
+      expect(preview.warnings.join(' ')).not.toContain('No files are copied');
+    });
+
+    it('rejects an Azure provider without a container', async () => {
+      asAzure(source, '');
+      await expect(service.preview(request)).rejects.toThrow('has no container (bucketName) set.');
+    });
+
+    it('rejects other provider types and names all three supported ones', async () => {
+      Object.assign(source, { type: 'gcs' });
+      await expect(service.preview(request)).rejects.toThrow('Use filesystem, aws-s3 or azure-blob-storage.');
+    });
+  });
+
   it('does not create or queue a job if the destination write probe fails', async () => {
     transfer.probeWritable.mockRejectedValue(new MigrationError('TARGET_WRITE_DENIED', 'Target write denied.'));
     await expect(service.create(request)).rejects.toThrow('Target write denied.');

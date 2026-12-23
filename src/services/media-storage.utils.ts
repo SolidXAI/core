@@ -87,3 +87,12 @@ export function buildMediaRecordCreateInput(
     ...overrides,
   };
 }
+
+// Passes the source through unchanged while counting its bytes, so the size is known
+// without buffering the file or asking the storage service for it afterwards.
+export async function* countBytes(source: AsyncIterable<Buffer | string>, onBytes: (count: number) => void) {
+    for await (const chunk of source) {
+        onBytes(chunk.length);
+        yield chunk;
+    }
+}
