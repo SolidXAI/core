@@ -34,6 +34,11 @@ export interface ArtifactRef {
   /** resolved getUrl(); present when transport === 'storage'. */
   url?: string;
   sizeBytes?: number;
+  /**
+   * Why a `storage` artifact could not be uploaded (e.g. "Invalid filesystem media path"). Set instead of
+   * `storageKey`/`url`, so the receiver can say why a captured video or screenshot is missing.
+   */
+  uploadError?: string;
 }
 
 export interface StepResultData {
