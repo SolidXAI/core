@@ -526,6 +526,11 @@ Description: Navigates the browser to a URL.
 Options in `with`:
 - `url` (required)
 - `timeoutMs` (optional, overrides the run-wide UI navigation timeout)
+- `waitUntil` (optional: `load`, `domcontentloaded`, `networkidle` or `commit`). Without it the step waits for the
+  load event and then up to 5 seconds for the network to go idle, so a click right after it does not land before the
+  page's scripts respond (a dev server compiling on first request). The idle wait never fails the step: a page that
+  keeps a connection open (long polling, websockets) just stops waiting after 5 seconds. With `waitUntil` the step
+  waits only for that event.
 
 ### **Op: `ui.expectUrl`**
 Description: Waits for the page URL to match, then asserts it. Backed by `page.waitForURL`, so an
@@ -994,7 +999,7 @@ Common `test run` flags (all pass through solidctl unchanged):
 - `--headless [true|false]`
 - `--ui-timeout-ms <number>` — default wait for every UI step (see [Timeouts](#timeouts))
 - `--ui-navigation-timeout-ms <number>` — default wait for `ui.goto`
-- `--timeout-ms <number>` / `--retries <number>` — scenario-level guard and retry count
+- `--timeout-ms <number>` / `--retries <number>` — scenario-level guard and retry count. A run started from the Test Hub queue retries a failed scenario once by default (`retries` in the run payload, clamped to 0..3; a scenario's own `retries` wins). A scenario that passes on a retry is a pass, reported with `passedOnRetry: true` on its scenario.end (and a `passedOnRetry` count on run.end). A canceled run is not retried.
 - `--scenario-ids <ids>` / `--include-tags <tags>` / `--skip-scenario-ids <ids>`
 - `--fail-fast [true|false]` — stop at the first failed scenario (the default). `--fail-fast false` runs every scenario, then still reports the run as failed and exits with code 1 if any failed
 - `--no-progress` — disable the interactive test progress footer

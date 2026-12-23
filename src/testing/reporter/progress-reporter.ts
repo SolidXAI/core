@@ -52,6 +52,10 @@ export class ProgressReporter implements Reporter {
     scenario: ScenarioSpec,
     result: ScenarioResult,
   ): void {
+    if (result.willRetry) {
+      this.withFooterPaused(() => this.delegate.onScenarioEnd(scenario, result));
+      return;
+    }
     this.completed += 1;
     if (result.ok) {
       this.passed += 1;

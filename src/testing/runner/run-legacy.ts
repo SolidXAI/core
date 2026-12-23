@@ -73,7 +73,7 @@ export async function runLegacy(opts: RunnerOptions): Promise<void> {
   const startedAt = Date.now();
   const registry = createDefaultStepRegistry();
 
-  const engine = new TestingEngine(registry, opts.defaults);
+  const engine = new TestingEngine(registry, opts.defaults, (error) => !opts.signal?.aborted && !(error instanceof RunCanceledError));
   // The reset scenario is setup, not a scenario: it is never selected, run on its own, or counted.
   const { reset: resetScenario, rest: unexpandedScenarios } = splitResetScenario(
     opts.scenarios ?? opts.metadata?.testing?.scenarios ?? [],

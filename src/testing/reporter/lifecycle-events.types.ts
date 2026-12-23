@@ -101,6 +101,15 @@ export interface ScenarioEndData {
   artifacts: ArtifactRef[];
   /** Selectors replaced by a fallback or fingerprint while the scenario ran. */
   heals?: HealEvent[];
+  /**
+   * True when the scenario failed an earlier attempt and passed on a retry. It is a pass (`ok`, `status: "passed"`); the
+   * flag keeps flakiness visible. Absent otherwise.
+   */
+  passedOnRetry?: boolean;
+  /** Attempts the scenario ran, when it was retried (2 or more). Absent when it passed or failed on its first attempt only. */
+  attempts?: number;
+  /** With `passedOnRetry`: the error of the failed first attempt. */
+  retriedError?: string;
 }
 
 /** A setup attempt starts. Not sent for a reused setup (that sends only setup.end with `reused: true`). */
@@ -140,6 +149,8 @@ export interface RunEndData {
   failed: number;
   skipped?: number;
   blocked?: number;
+  /** How many of `passed` failed an earlier attempt and passed on a retry. Absent when none. */
+  passedOnRetry?: number;
   durationMs: number;
   exitCode?: number;
   error?: string;

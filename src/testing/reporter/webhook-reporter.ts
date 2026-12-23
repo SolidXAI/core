@@ -71,9 +71,14 @@ export class WebhookReporter extends ConsoleReporter {
 
   override onScenarioEnd(
     scenario: ScenarioSpec,
-    result: { ok: boolean; error?: unknown; durationMs: number },
+    result: { ok: boolean; error?: unknown; durationMs: number; willRetry?: boolean },
   ): void {
     super.onScenarioEnd(scenario, result);
+    // A failed attempt that is retried is not the scenario's result; only the final attempt is accumulated.
+    if (result.willRetry) {
+      this.currentSteps = [];
+      return;
+    }
     this.accumulated.push({
       id: scenario.id,
       name: scenario.name,

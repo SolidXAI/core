@@ -8,6 +8,14 @@ export interface ScenarioResult {
   durationMs: number;
   /** Selector heals applied while the scenario ran; absent when none. */
   heals?: HealEvent[];
+  /** Set when the scenario has retries: the attempt this result is for (1-based). */
+  attempt?: number;
+  /** This attempt failed and the scenario will run again: not the scenario's final result, so reporters do not count it. */
+  willRetry?: boolean;
+  /** The scenario failed an earlier attempt and passed this one. It counts as passed; the flag keeps the flakiness visible. */
+  passedOnRetry?: boolean;
+  /** With `passedOnRetry`: the error of the first, failed attempt. */
+  firstError?: unknown;
 }
 
 export interface ScenarioSkipInfo {

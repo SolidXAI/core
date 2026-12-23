@@ -168,13 +168,18 @@ export class ConsoleReporter implements Reporter {
   ): void {
     const label = scenario.name ? `${scenario.id} (${scenario.name})` : scenario.id;
     const status = result.ok ? "✔" : "✖";
+    if (result.willRetry) {
+      // Not the scenario's final result: it runs again, and that attempt is the one that counts.
+      console.log(`${status} Scenario: ${label} failed attempt ${result.attempt ?? 1} (${result.durationMs}ms), retrying`);
+      return;
+    }
     this.totalScenarios += 1;
     if (result.ok) {
       this.passedScenarios += 1;
     } else {
       this.failedScenarios += 1;
     }
-    console.log(`${status} Scenario: ${label} (${result.durationMs}ms)`);
+    console.log(`${status} Scenario: ${label} (${result.durationMs}ms)${result.passedOnRetry ? " passed on retry" : ""}`);
     for (const heal of result.heals ?? []) {
       console.log(
         `${STEP_INDENT}⚕ HEALED ${heal.stepPath ?? heal.op} via ${heal.strategy}: ${healLabel(heal.from)} → ${healLabel(heal.to)}`,

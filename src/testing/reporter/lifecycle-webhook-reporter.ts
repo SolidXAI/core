@@ -116,6 +116,9 @@ export class LifecycleWebhookReporter extends ConsoleReporter {
   private failed = 0;
   private skipped = 0;
   private blocked = 0;
+  private passedOnRetry = 0;
+  /** Scenario whose failed attempt was held back because it is being retried: its next start and end are the same scenario's. */
+  private retryingScenarioId?: string;
   private currentSteps: StepResultData[] = [];
   private currentArtifacts: ArtifactRef[] = [];
   /** Id of the scenario whose scenario.start was sent last. */
@@ -184,6 +187,8 @@ export class LifecycleWebhookReporter extends ConsoleReporter {
     this.currentScenarioId = scenario.id;
     this.currentSteps = [...(this.earlyReadySteps.get(scenario.id) ?? [])];
     this.currentArtifacts = [];
+    // A retry is the same scenario: the consumer already has its scenario.start (and index).
+    if (this.retryingScenarioId === scenario.id) return;
     const index = this.scenarioIndex++;
     this.emit("scenario.start", {
       scenarioId: scenario.id,
@@ -318,6 +323,14 @@ export class LifecycleWebhookReporter extends ConsoleReporter {
     result: ScenarioResult,
   ): void {
     super.onScenarioEnd(scenario, result);
+    // A failed attempt that will be retried is not the scenario's result: nothing is counted or sent for it. The final
+    // attempt's scenario.end carries `passedOnRetry` / `retriedError` so the failure stays visible.
+    if (result.willRetry) {
+      this.retryingScenarioId = scenario.id;
+      return;
+    }
+    this.retryingScenarioId = undefined;
+    if (result.passedOnRetry) this.passedOnRetry += 1;
     if (result.ok) {
       this.passed += 1;
     } else {
@@ -337,6 +350,14 @@ export class LifecycleWebhookReporter extends ConsoleReporter {
       artifacts: [...this.currentArtifacts],
       ...(result.heals?.length ? { heals: result.heals } : {}),
       ...(setup ? { setup } : {}),
+      ...(result.attempt && result.attempt > 1 ? { attempts: result.attempt } : {}),
+      ...(result.passedOnRetry
+        ? {
+            passedOnRetry: true,
+            ...(result.attempt && result.attempt > 1 ? {} : { attempts: 2 }),
+            ...(result.firstError ? { retriedError: formatError(result.firstError) } : {}),
+          }
+        : {}),
     };
     this.emit("scenario.end", data);
   }
@@ -547,6 +568,7 @@ export class LifecycleWebhookReporter extends ConsoleReporter {
       failed: this.failed,
       ...(this.skipped ? { skipped: this.skipped } : {}),
       ...(this.blocked ? { blocked: this.blocked } : {}),
+      ...(this.passedOnRetry ? { passedOnRetry: this.passedOnRetry } : {}),
       durationMs: Date.now() - this.startedAtMs,
       exitCode,
       error,
