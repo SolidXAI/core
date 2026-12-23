@@ -376,7 +376,7 @@ describe("runIndependent with mobile scenarios", () => {
       runFromMetadata({ scenarios: [mobileScenario("bad", { steps: [{ op: "mobile.tap", with: loc("Missing", { timeoutMs: 100 }) }] })], mobile: mobileOptions(device().driver).options, reporter: failing }),
     ).rejects.toThrow("No element matches");
     expect(failing.runEnd).toMatchObject({ ok: false, failed: 1 });
-    expect(failing.runArtifacts.map((a) => a.name)).toEqual(["run.mp4"]);
+    expect(failing.runArtifacts.map((a) => a.name)).toEqual(["run.mp4", "run-timeline.json"]);
   });
 
   describe("order and shuffle (MR5)", () => {
@@ -490,7 +490,7 @@ describe("runIndependent with mobile scenarios", () => {
       // The log goes to the setup's row, not to the consumer (whose scenario never started).
       expect(reporter.attachments.filter((a) => a.name === "console.json").map((a) => a.scenarioId)).toEqual(["setup:auth", "setup:auth"]);
       // The run video is kept because the run failed, so Test Hub can show it for the blocked scenario.
-      expect(reporter.runArtifacts.map((a) => a.name)).toEqual(["run.mp4"]);
+      expect(reporter.runArtifacts.map((a) => a.name)).toEqual(["run.mp4", "run-timeline.json"]);
     });
 
     it("attaches the device log when the clean start of the root setup fails", async () => {

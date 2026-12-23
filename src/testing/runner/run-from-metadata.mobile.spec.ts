@@ -357,7 +357,8 @@ describe("runFromMetadata with mobile scenarios", () => {
       const failing = mobileScenario("bad", { steps: [{ op: "mobile.tap", with: loc("Missing", { timeoutMs: 100 }) }] });
       await expect(runFromMetadata({ scenarios: [failing], mobile: r.options, reporter })).rejects.toThrow("No element matches");
       expect(reporter.attachments.map((a) => [a.scenarioId, a.name])).toEqual([["bad", "console.json"]]);
-      expect(reporter.runArtifacts.map((a) => a.name)).toEqual(["run.mp4"]);
+      // With the recording comes where each mobile scenario is in it, for the run page's jump-to buttons.
+      expect(reporter.runArtifacts.map((a) => a.name)).toEqual(["run.mp4", "run-timeline.json"]);
       expect(reporter.runEnd).toMatchObject({ ok: false, failed: 1 });
       expect(r.driver.callsTo("deleteSession")).toHaveLength(1);
     });

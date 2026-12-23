@@ -2,6 +2,10 @@ import type { HealEvent } from "../../contracts/runtime-context.types";
 import type { HealingPolicy } from "../../contracts/testing-metadata.types";
 import { DEFAULT_UI_TIMEOUT_MS } from "../ui/playwright-adapter";
 import type { FailureArtifact } from "../ui/playwright-adapter";
+import { buildTimeline, clipDurationMs, findFfmpeg, type RunVideoTimeline, type ScenarioMark } from "../ui/run-video";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { buildCapabilities } from "./capabilities";
 import { execFile } from "node:child_process";
 import { resolveLocator } from "./locator";
@@ -41,6 +45,24 @@ function defaultRunCommand(file: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     execFile(file, args, { timeout: SIMCTL_TIMEOUT_MS }, (error) => (error ? reject(error) : resolve()));
   });
+}
+
+/** The recording's real length from ffmpeg, or undefined without ffmpeg or when it cannot be read. Never throws. */
+async function measuredDurationMs(data: Buffer): Promise<number | undefined> {
+  let dir: string | undefined;
+  try {
+    const ffmpeg = await findFfmpeg();
+    if (!ffmpeg) return undefined;
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "solid-mobile-video-"));
+    const file = path.join(dir, "run.mp4");
+    fs.writeFileSync(file, data);
+    const ms = await clipDurationMs(ffmpeg, file);
+    return ms && ms > 0 ? ms : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 const ELEMENT_POLL_MS = 500;
@@ -95,7 +117,11 @@ export class MobileAdapter {
   private readonly captureScreenshot: boolean;
   private driver?: MobileDriver;
   private recording = false;
+  /** When the screen recording started, by {@link clock}: scenario times are placed in the video from it. */
+  private recordingStartedAt?: number;
+  private scenarioMarks: ScenarioMark[] = [];
   private runVideo?: FailureArtifact;
+  private runVideoTimeline?: RunVideoTimeline;
   /** The first launch of a session grants permissions on a simulator even without a reset (D28). */
   private launchedOnce = false;
   private readonly logType: "logcat" | "syslog";
@@ -223,6 +249,7 @@ export class MobileAdapter {
       try {
         await this.driver.startRecordingScreen(this.ios ? IOS_RECORDING_OPTIONS : ANDROID_RECORDING_OPTIONS);
         this.recording = true;
+        this.recordingStartedAt = this.clock.now();
       } catch (error: any) {
         this.recordingError = String(error?.message ?? error).split("\n")[0];
       }
@@ -523,6 +550,16 @@ export class MobileAdapter {
     return this.runVideo;
   }
 
+  /** Where each scenario is in the run video, after {@link stop} kept it. */
+  getRunVideoTimeline(): RunVideoTimeline | undefined {
+    return this.runVideoTimeline;
+  }
+
+  /** Note when a scenario attempt ran, so the run video can show where it is. Only while recording. */
+  recordScenario(mark: ScenarioMark): void {
+    if (this.recording) this.scenarioMarks.push(mark);
+  }
+
   /** Never throws: a failure to close must not mask the run's real result. */
   async stop(opts?: { keepVideo?: boolean }): Promise<void> {
     if (this.attached) {
@@ -534,10 +571,20 @@ export class MobileAdapter {
     try {
       if (driver && this.recording) {
         try {
+          const endedAt = this.clock.now();
           const base64 = await driver.stopRecordingScreen();
           // Only keep the recording when the run FAILED; passing runs discard it unread.
           if (keepVideo && base64) {
-            this.runVideo = { name: "run.mp4", contentType: "video/mp4", data: Buffer.from(base64, "base64") };
+            const data = Buffer.from(base64, "base64");
+            this.runVideo = { name: "run.mp4", contentType: "video/mp4", data };
+            // One recording for the whole session, so one clip. The device starts recording a moment after the call
+            // returns, so its real length (ffmpeg) is used when known: times are then placed back from the clip's end.
+            const startedAt = this.recordingStartedAt;
+            if (startedAt !== undefined && endedAt > startedAt) {
+              const durationMs = (await measuredDurationMs(data)) ?? endedAt - startedAt;
+              const clip = { startedAt, endedAt, durationMs };
+              this.runVideoTimeline = buildTimeline([clip], [this.runVideo.name], this.scenarioMarks, true);
+            }
           }
         } catch {
           // A recording that cannot be read is simply not attached.

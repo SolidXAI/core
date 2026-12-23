@@ -165,6 +165,11 @@ export async function finishMedia(args: FinishMediaArgs): Promise<void> {
       const video = mobile.getRunVideo();
       if (video && reporter.attachRunArtifact) {
         reporter.attachRunArtifact({ name: video.name, contentType: video.contentType, data: video.data });
+        // Where each scenario is in the video, for the run page to jump to (as for the browser video).
+        const timeline = mobile.getRunVideoTimeline();
+        if (timeline) {
+          reporter.attachRunArtifact({ name: "run-timeline.json", contentType: "application/json", data: JSON.stringify(timeline) });
+        }
       }
     }
   }

@@ -161,15 +161,17 @@ export class TestingEngine {
         }
 
         const durationMs = Date.now() - scenarioStart;
-        // Only browser scenarios are in the run video: an API scenario shows nothing in it, so it gets no place there.
-        if (scenario.type === "ui") ctx.ui?.recordScenario({
+        // Only browser and mobile scenarios are in a run video: an API scenario shows nothing in it, so it gets no place there.
+        const mark = {
           scenarioId: scenario.id,
           name: scenario.name,
           attempt,
           ok: !scenarioError,
           startedAt: scenarioStart,
           endedAt: scenarioStart + durationMs,
-        });
+        };
+        if (scenario.type === "ui") ctx.ui?.recordScenario(mark);
+        else if (scenario.type === "mobile") ctx.mobile?.recordScenario(mark);
         // Heals found by a setup's, ready check's or teardown's steps belong to that setup (owner `setup:<id>`), never to
         // the scenario, whose own steps[i] they do not address.
         const heals = [...(ctx.ui?.getHeals() ?? []), ...(ctx.mobile?.getHeals() ?? [])].filter(

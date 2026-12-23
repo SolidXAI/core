@@ -604,6 +604,40 @@ describe("MobileAdapter", () => {
       expect(adapter.isStarted()).toBe(false);
     });
 
+    it("places each scenario in the kept recording, so the run page can jump to it", async () => {
+      const clock = new FakeClock();
+      const { adapter } = setup({ clock });
+      await adapter.start();
+      const t0 = clock.now();
+      adapter.recordScenario({ scenarioId: "login", name: "Log in", attempt: 1, ok: true, startedAt: t0 + 1000, endedAt: t0 + 4000 });
+      adapter.recordScenario({ scenarioId: "otp", attempt: 1, ok: false, startedAt: t0 + 4000, endedAt: t0 + 9000 });
+      await clock.sleep(10_000);
+      await adapter.stop({ keepVideo: true });
+      expect(adapter.getRunVideoTimeline()).toEqual({
+        version: 1,
+        oneFile: true,
+        clips: [{ name: "run.mp4", durationMs: 10_000 }],
+        scenarios: [
+          { scenarioId: "login", name: "Log in", attempt: 1, ok: true, clip: 0, startMs: 1000, endMs: 4000 },
+          { scenarioId: "otp", attempt: 1, ok: false, clip: 0, startMs: 4000, endMs: 9000 },
+        ],
+      });
+    });
+
+    it("has no timeline when the recording was discarded or never started", async () => {
+      const passed = setup();
+      await passed.adapter.start();
+      passed.adapter.recordScenario({ scenarioId: "login", attempt: 1, ok: true, startedAt: 0, endedAt: 1 });
+      await passed.adapter.stop({ keepVideo: false });
+      expect(passed.adapter.getRunVideoTimeline()).toBeUndefined();
+
+      const noVideo = setup({ recordVideo: false });
+      await noVideo.adapter.start();
+      noVideo.adapter.recordScenario({ scenarioId: "login", attempt: 1, ok: false, startedAt: 0, endedAt: 1 });
+      await noVideo.adapter.stop({ keepVideo: true });
+      expect(noVideo.adapter.getRunVideoTimeline()).toBeUndefined();
+    });
+
     it("discards the recording when the run passed", async () => {
       const { adapter, driver } = setup();
       await adapter.start();
