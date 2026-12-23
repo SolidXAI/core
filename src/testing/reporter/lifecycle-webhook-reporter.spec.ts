@@ -347,4 +347,63 @@ describe("LifecycleWebhookReporter", () => {
       expect((sent.find((e) => e.event === "scenario.end")!.data as any).steps).toEqual([]);
     });
   });
+
+  describe("stored artifacts (#14018)", () => {
+    async function withSink(put: () => Promise<{ storageKey: string; url: string; sizeBytes: number }>, drive: (r: LifecycleWebhookReporter) => void) {
+      const sent: LifecycleEnvelope<any>[] = [];
+      const reporter = new LifecycleWebhookReporter({
+        webhookUrl: "http://hub.invalid/events",
+        runName: "spec",
+        externalRunId: "541",
+        post: async (_url, body) => {
+          sent.push(body as LifecycleEnvelope<any>);
+          return { ok: true, status: 200 };
+        },
+        artifactSink: { put: jest.fn(put) },
+      });
+      jest.spyOn(console, "log").mockImplementation(() => {});
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      reporter.onRunStart({ total: 1, startedAt: new Date().toISOString(), scenarioIds: ["m"] });
+      drive(reporter);
+      await reporter.flushPending(1);
+      return { runEnd: sent.find((e) => e.event === "run.end")!.data as any, warn };
+    }
+
+    it("references the run video by its storage key when the upload works", async () => {
+      const { runEnd, warn } = await withSink(
+        async () => ({ storageKey: "testing-hub/541/run/run.mp4", url: "http://x/run.mp4", sizeBytes: 1 }),
+        (r) => r.attachRunArtifact({ name: "run.mp4", contentType: "video/mp4", data: Buffer.from("v") }),
+      );
+      expect(runEnd.artifacts).toEqual([expect.objectContaining({ kind: "video", storageKey: "testing-hub/541/run/run.mp4" })]);
+      expect(runEnd.artifacts[0].uploadError).toBeUndefined();
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("says why the run video is missing, and logs it, when the storage refuses it", async () => {
+      const { runEnd, warn } = await withSink(
+        async () => {
+          throw new Error("Invalid filesystem media path");
+        },
+        (r) => r.attachRunArtifact({ name: "run.mp4", contentType: "video/mp4", data: Buffer.from("v") }),
+      );
+      const video = runEnd.artifacts.find((a: any) => a.kind === "video");
+      expect(video).toMatchObject({ transport: "storage", sizeBytes: 1, uploadError: "Invalid filesystem media path" });
+      expect(video.storageKey).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not store video artifact "run.mp4": Invalid filesystem media path'));
+    });
+
+    it("says why a failed scenario's screenshot is missing when the storage refuses it", async () => {
+      const { warn } = await withSink(
+        async () => {
+          throw new Error("disk full");
+        },
+        (r) => {
+          r.onScenarioStart({ id: "m", type: "ui", steps: [] });
+          r.attach({ scenarioId: "m", name: "failure.png", contentType: "image/png", data: Buffer.from("p") });
+          r.onScenarioEnd({ id: "m", type: "ui", steps: [] }, { ok: false, durationMs: 1, error: new Error("x") } as any);
+        },
+      );
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not store screenshot artifact "failure.png": disk full'));
+    });
+  });
 });

@@ -279,8 +279,9 @@ export class LifecycleWebhookReporter extends ConsoleReporter {
           artifact.storageKey = ref.storageKey;
           artifact.url = ref.url;
         })
-        .catch(() => {
-          /* upload failed — leave the ref without a key; the ingest side skips empty refs */
+        .catch((err) => {
+          // Upload failed: the ref keeps no key (the ingest side skips it) but says why, and the failure is logged.
+          this.noteUploadFailure(artifact, err);
         });
       return;
     }
@@ -510,8 +511,9 @@ export class LifecycleWebhookReporter extends ConsoleReporter {
           artifact.storageKey = ref.storageKey;
           artifact.url = ref.url;
         })
-        .catch(() => {
-          /* upload failed — leave the ref without a key; ingest skips empty refs */
+        .catch((err) => {
+          // Upload failed: the ref keeps no key (ingest skips it) but says why, so a missing run video is explained.
+          this.noteUploadFailure(artifact, err);
         });
       return;
     }
@@ -597,6 +599,16 @@ export class LifecycleWebhookReporter extends ConsoleReporter {
       data,
     };
     this.chain = this.chain.then(() => this.deliver(envelope)).catch(() => {});
+  }
+
+  /**
+   * An artifact that could not be stored (e.g. disk media storage refusing a group-writable folder with "Invalid
+   * filesystem media path") used to vanish without a trace. Its ref now carries the reason and the failure is logged.
+   */
+  private noteUploadFailure(artifact: ArtifactRef, err: unknown): void {
+    const reason = String((err as any)?.message ?? err ?? "unknown error").split("\n")[0].slice(0, 500);
+    artifact.uploadError = reason;
+    console.warn(`[LifecycleWebhookReporter] could not store ${artifact.kind} artifact "${artifact.name}": ${reason}`);
   }
 
   private async deliver(envelope: LifecycleEnvelope): Promise<void> {
