@@ -15505,7 +15505,7 @@
       "displayName": "Agents",
       "name": "agentRegistry-menu-item",
       "sequenceNumber": 2,
-      "actionUserKey": "agentRegistry-hub-action",
+      "actionUserKey": "agentRegistry-list-action",
       "moduleUserKey": "solid-core",
       "menuGroupUserKey": "agent-builder-menu-group",
       "parentMenuItemUserKey": "",
