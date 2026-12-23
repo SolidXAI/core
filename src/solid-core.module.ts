@@ -510,6 +510,8 @@ import { AgentRegistry } from "./entities/agent-registry.entity";
 import { AgentToolRegistry } from "./entities/agent-tool-registry.entity";
 import { AgentSkillRegistry } from "./entities/agent-skill-registry.entity";
 import { AgentHubTag } from "./entities/agent-hub-tag.entity";
+import { AgentToolCategory } from "./entities/agent-tool-category.entity";
+import { AgentToolGroup } from "./entities/agent-tool-group.entity";
 import { AgentTool } from "./entities/agent-tool.entity";
 import { AgentSkill } from "./entities/agent-skill.entity";
 import { AgentSecret } from "./entities/agent-secret.entity";
@@ -532,6 +534,8 @@ import { AdminEmbedController } from './controllers/admin-embed.controller';
 import { AgentToolRegistryController } from "./controllers/agent-tool-registry.controller";
 import { AgentSkillRegistryController } from "./controllers/agent-skill-registry.controller";
 import { AgentHubTagController } from "./controllers/agent-hub-tag.controller";
+import { AgentToolCategoryController } from "./controllers/agent-tool-category.controller";
+import { AgentToolGroupController } from "./controllers/agent-tool-group.controller";
 import { AgentToolController } from "./controllers/agent-tool.controller";
 import { AgentSkillController } from "./controllers/agent-skill.controller";
 import { AgentRoleController } from "./controllers/agent-role.controller";
@@ -567,6 +571,8 @@ import { AgentSkillRepository } from "./repository/agent-skill.repository";
 import { AgentToolRepository } from "./repository/agent-tool.repository";
 import { AgentSkillRegistryRepository } from "./repository/agent-skill-registry.repository";
 import { AgentHubTagRepository } from "./repository/agent-hub-tag.repository";
+import { AgentToolCategoryRepository } from "./repository/agent-tool-category.repository";
+import { AgentToolGroupRepository } from "./repository/agent-tool-group.repository";
 import { AgentToolRegistryRepository } from "./repository/agent-tool-registry.repository";
 import { AgentSessionService } from "./services/agent-session.service";
 import { AgentJobService } from "./services/agent-job.service";
@@ -579,6 +585,8 @@ import { AgentSkillService } from "./services/agent-skill.service";
 import { AgentToolService } from "./services/agent-tool.service";
 import { AgentSkillRegistryService } from "./services/agent-skill-registry.service";
 import { AgentHubTagService } from "./services/agent-hub-tag.service";
+import { AgentToolCategoryService } from "./services/agent-tool-category.service";
+import { AgentToolGroupService } from "./services/agent-tool-group.service";
 import { AgentToolRegistryService } from "./services/agent-tool-registry.service";
 
 @Global()
@@ -636,6 +644,8 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
       AgentToolRegistry,
       AgentSkillRegistry,
       AgentHubTag,
+      AgentToolCategory,
+      AgentToolGroup,
       AgentTool,
       AgentSkill,
       AgentRole,
@@ -754,6 +764,8 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     AgentToolRegistryController,
     AgentSkillRegistryController,
     AgentHubTagController,
+    AgentToolCategoryController,
+    AgentToolGroupController,
     AgentToolController,
     AgentSkillController,
     AgentRoleController,
@@ -1162,7 +1174,11 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     AgentSkillRegistryService,
     AgentSkillRegistryRepository,
     AgentHubTagService,
+    AgentToolCategoryService,
+    AgentToolGroupService,
     AgentHubTagRepository,
+    AgentToolCategoryRepository,
+    AgentToolGroupRepository,
     AgentToolService,
     AgentToolRepository,
     AgentSkillService,

@@ -8637,6 +8637,288 @@
         ]
       },
       {
+        "singularName": "agentToolCategory",
+        "pluralName": "agentToolCategories",
+        "displayName": "Agent Tool Categories",
+        "dataSource": "default",
+        "dataSourceType": "postgres",
+        "tableName": "ss_agent_tool_category",
+        "userKeyFieldUserKey": "name",
+        "isChild": false,
+        "isSystem": true,
+        "enableSoftDelete": false,
+        "enableAuditTracking": true,
+        "draftPublishWorkflow": false,
+        "internationalisation": false,
+        "legacyTableType": "none",
+        "fields": [
+          {
+            "name": "name",
+            "displayName": "Name",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": true,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "isUserKey": true,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "module",
+            "displayName": "Module",
+            "type": "relation",
+            "required": true,
+            "unique": false,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "relationType": "many-to-one",
+            "relationCoModelSingularName": "moduleMetadata",
+            "relationCreateInverse": false,
+            "relationCascade": "restrict",
+            "relationModelModuleName": "solid-core",
+            "isSystem": true
+          },
+          {
+            "name": "toolGroups",
+            "displayName": "Tool Groups",
+            "type": "relation",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "relationType": "many-to-many",
+            "relationCoModelSingularName": "agentToolGroup",
+            "relationCoModelFieldName": "categories",
+            "relationCreateInverse": false,
+            "relationCascade": "set null",
+            "relationModelModuleName": "solid-core",
+            "isSystem": true,
+            "isRelationManyToManyOwner": false,
+            "enableAuditTracking": true
+          }
+        ]
+      },
+      {
+        "singularName": "agentToolGroup",
+        "pluralName": "agentToolGroups",
+        "displayName": "Agent Tool Groups",
+        "dataSource": "default",
+        "dataSourceType": "postgres",
+        "tableName": "ss_agent_tool_group",
+        "userKeyFieldUserKey": "name",
+        "isChild": false,
+        "isSystem": true,
+        "enableSoftDelete": false,
+        "enableAuditTracking": true,
+        "draftPublishWorkflow": false,
+        "internationalisation": false,
+        "legacyTableType": "none",
+        "fields": [
+          {
+            "name": "title",
+            "displayName": "Title",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "isUserKey": false,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "name",
+            "displayName": "Name",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": true,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "isUserKey": true,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "description",
+            "displayName": "Description",
+            "description": null,
+            "type": "longText",
+            "ormType": "text",
+            "isSystem": true,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "defaultValue": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "iconName",
+            "displayName": "Icon",
+            "description": "Material Symbol name used to represent this tool group.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": true,
+            "defaultValue": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "columnName": null,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "image",
+            "displayName": "Image",
+            "description": "Optional logo of this tool group. Shown instead of the icon.",
+            "type": "mediaSingle",
+            "ormType": "varchar",
+            "isSystem": true,
+            "mediaTypes": [
+              "image"
+            ],
+            "mediaMaxSizeKb": 2048,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "columnName": null,
+            "mediaStorageProviderUserKey": "default-filesystem"
+          },
+          {
+            "name": "configurationSchema",
+            "displayName": "Configuration Schema",
+            "description": "List of the settings the tools in this group need. Describes the settings only, never their values.",
+            "type": "json",
+            "ormType": "simple-json",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "configurationValues",
+            "displayName": "Configuration Values",
+            "description": "Saved settings of this group, by setting name.",
+            "type": "json",
+            "ormType": "simple-json",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "proposalSessionId",
+            "displayName": "Proposal Session ID",
+            "description": "Agent chat session in which SolidX Native works on this group.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": true,
+            "defaultValue": null,
+            "min": null,
+            "max": null,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "isUserKey": false,
+            "enableAuditTracking": true,
+            "isPrimaryKey": false
+          },
+          {
+            "name": "module",
+            "displayName": "Module",
+            "type": "relation",
+            "required": true,
+            "unique": false,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "relationType": "many-to-one",
+            "relationCoModelSingularName": "moduleMetadata",
+            "relationCreateInverse": false,
+            "relationCascade": "restrict",
+            "relationModelModuleName": "solid-core",
+            "isSystem": true
+          },
+          {
+            "name": "categories",
+            "displayName": "Categories",
+            "type": "relation",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "relationType": "many-to-many",
+            "relationCoModelSingularName": "agentToolCategory",
+            "relationCoModelFieldName": "toolGroups",
+            "relationCreateInverse": true,
+            "relationCascade": "set null",
+            "relationModelModuleName": "solid-core",
+            "isSystem": true,
+            "isRelationManyToManyOwner": true,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "tools",
+            "displayName": "Tools",
+            "description": null,
+            "type": "relation",
+            "ormType": "integer",
+            "isSystem": true,
+            "relationType": "one-to-many",
+            "relationCoModelFieldName": "toolGroup",
+            "relationCreateInverse": false,
+            "relationCoModelSingularName": "agentToolRegistry",
+            "relationCoModelColumnName": null,
+            "relationModelModuleName": "solid-core",
+            "relationCascade": "set null",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "relationJoinTableName": null,
+            "isRelationManyToManyOwner": null,
+            "relationFieldFixedFilter": null,
+            "enableAuditTracking": true
+          }
+        ]
+      },
+      {
         "singularName": "agentConfigVersion",
         "pluralName": "agentConfigVersions",
         "displayName": "Agent Config Versions",
@@ -9708,6 +9990,30 @@
             "enableAuditTracking": true
           },
           {
+            "name": "proposalSessionId",
+            "displayName": "Proposal Session ID",
+            "description": "Agent chat session in which SolidX Native drafted this tool.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": true,
+            "defaultValue": null,
+            "min": null,
+            "max": null,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "isUserKey": false,
+            "enableAuditTracking": true,
+            "isPrimaryKey": false
+          },
+          {
             "name": "module",
             "displayName": "Module",
             "type": "relation",
@@ -9722,6 +10028,23 @@
             "relationCascade": "restrict",
             "relationModelModuleName": "solid-core",
             "isSystem": true
+          },
+          {
+            "name": "toolGroup",
+            "displayName": "Tool Group",
+            "type": "relation",
+            "required": false,
+            "unique": false,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "relationType": "many-to-one",
+            "relationCoModelSingularName": "agentToolGroup",
+            "relationCreateInverse": true,
+            "relationCascade": "set null",
+            "relationModelModuleName": "solid-core",
+            "isSystem": true,
+            "relationCoModelFieldName": "tools"
           },
           {
             "name": "tags",
@@ -14460,6 +14783,19 @@
       "modelUserKey": "agentRegistry"
     },
     {
+      "displayName": "Tool Groups Hub",
+      "name": "agentToolGroup-hub-action",
+      "type": "custom",
+      "domain": "",
+      "context": "",
+      "customComponent": "/admin/core/solid-core/agent-tool-group/hub",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolGroup"
+    },
+    {
       "displayName": "Agent Tool Registry List Action",
       "name": "agentToolRegistry-list-action",
       "type": "solid",
@@ -14562,6 +14898,32 @@
       "viewUserKey": "agentHubTag-list-view",
       "moduleUserKey": "solid-core",
       "modelUserKey": "agentHubTag"
+    },
+    {
+      "displayName": "Agent Tool Categories List Action",
+      "name": "agentToolCategory-list-action",
+      "type": "solid",
+      "domain": "",
+      "context": "",
+      "customComponent": "",
+      "customIsModal": true,
+      "serverEndpoint": "",
+      "viewUserKey": "agentToolCategory-list-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolCategory"
+    },
+    {
+      "displayName": "Agent Tool Groups List Action",
+      "name": "agentToolGroup-list-action",
+      "type": "solid",
+      "domain": "",
+      "context": "",
+      "customComponent": "",
+      "customIsModal": true,
+      "serverEndpoint": "",
+      "viewUserKey": "agentToolGroup-list-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolGroup"
     },
     {
       "displayName": "Agent Tool List Action",
@@ -15514,7 +15876,7 @@
     {
       "displayName": "Tools",
       "name": "agentToolRegistry-menu-item",
-      "sequenceNumber": 3,
+      "sequenceNumber": 12,
       "actionUserKey": "agentToolRegistry-list-action",
       "moduleUserKey": "solid-core",
       "menuGroupUserKey": "agent-builder-menu-group",
@@ -15580,6 +15942,26 @@
       "menuGroupUserKey": "agent-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "sell"
+    },
+    {
+      "displayName": "Tool Categories",
+      "name": "agentToolCategory-menu-item",
+      "sequenceNumber": 11,
+      "actionUserKey": "agentToolCategory-list-action",
+      "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
+      "iconName": "category"
+    },
+    {
+      "displayName": "Tool Groups",
+      "name": "agentToolGroup-menu-item",
+      "sequenceNumber": 3,
+      "actionUserKey": "agentToolGroup-hub-action",
+      "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
+      "iconName": "folder"
     },
     {
       "displayName": "Human Requests",
@@ -27723,6 +28105,12 @@
           {
             "type": "field",
             "attrs": {
+              "name": "toolGroup"
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
               "name": "module"
             }
           }
@@ -27870,6 +28258,12 @@
                         "type": "field",
                         "attrs": {
                           "name": "tags"
+                        }
+                      },
+                      {
+                        "type": "field",
+                        "attrs": {
+                          "name": "toolGroup"
                         }
                       },
                       {
@@ -28313,6 +28707,346 @@
                             "attrs": {
                               "name": "agents",
                               "editWidget": "DefaultRelationManyToManyCheckBoxFormEditWidget",
+                              "showLabel": false
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "agentToolCategory-list-view",
+      "displayName": "Agent Tool Categories",
+      "type": "list",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolCategory",
+      "layout": {
+        "type": "list",
+        "attrs": {
+          "pagination": true,
+          "pageSizeOptions": [
+            10,
+            25,
+            50
+          ],
+          "enableGlobalSearch": true,
+          "create": true,
+          "edit": true,
+          "delete": true,
+          "allowedViews": [
+            "list"
+          ]
+        },
+        "children": [
+          {
+            "type": "field",
+            "attrs": {
+              "name": "id"
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "name",
+              "isSearchable": true,
+              "sortable": true
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "module"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "agentToolCategory-form-view",
+      "displayName": "Agent Tool Category",
+      "type": "form",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolCategory",
+      "layout": {
+        "type": "form",
+        "attrs": {
+          "name": "form-1",
+          "label": "Agent Tool Category",
+          "className": "grid",
+          "showAddFormButton": true,
+          "showEditFormButton": true
+        },
+        "children": [
+          {
+            "type": "sheet",
+            "attrs": {
+              "name": "sheet-1"
+            },
+            "children": [
+              {
+                "type": "notebook",
+                "attrs": {
+                  "name": "notebook-1"
+                },
+                "children": [
+                  {
+                    "type": "page",
+                    "attrs": {
+                      "name": "details",
+                      "label": "Details"
+                    },
+                    "children": [
+                      {
+                        "type": "group",
+                        "attrs": {
+                          "name": "details-fields",
+                          "label": "",
+                          "className": "col-12 sm:col-12 md:col-6 lg:col-6"
+                        },
+                        "children": [
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "name"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "module"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "page",
+                    "attrs": {
+                      "name": "toolGroups",
+                      "label": "Tool Groups"
+                    },
+                    "children": [
+                      {
+                        "type": "group",
+                        "attrs": {
+                          "name": "toolGroups-fields",
+                          "label": "",
+                          "className": "col-12"
+                        },
+                        "children": [
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "toolGroups",
+                              "editWidget": "DefaultRelationManyToManyCheckBoxFormEditWidget",
+                              "showLabel": false
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "agentToolGroup-list-view",
+      "displayName": "Agent Tool Groups",
+      "type": "list",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolGroup",
+      "layout": {
+        "type": "list",
+        "attrs": {
+          "pagination": true,
+          "pageSizeOptions": [
+            10,
+            25,
+            50
+          ],
+          "enableGlobalSearch": true,
+          "create": true,
+          "edit": true,
+          "delete": true,
+          "allowedViews": [
+            "list"
+          ]
+        },
+        "children": [
+          {
+            "type": "field",
+            "attrs": {
+              "name": "id"
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "title",
+              "isSearchable": true,
+              "sortable": true
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "name",
+              "isSearchable": true,
+              "sortable": true
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "iconName",
+              "label": "Icon",
+              "isSearchable": false,
+              "sortable": false,
+              "viewWidget": "SolidIconNameListViewWidget"
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "module"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "agentToolGroup-form-view",
+      "displayName": "Agent Tool Group",
+      "type": "form",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolGroup",
+      "layout": {
+        "type": "form",
+        "attrs": {
+          "name": "form-1",
+          "label": "Agent Tool Group",
+          "className": "grid",
+          "showAddFormButton": true,
+          "showEditFormButton": true
+        },
+        "children": [
+          {
+            "type": "sheet",
+            "attrs": {
+              "name": "sheet-1"
+            },
+            "children": [
+              {
+                "type": "notebook",
+                "attrs": {
+                  "name": "notebook-1"
+                },
+                "children": [
+                  {
+                    "type": "page",
+                    "attrs": {
+                      "name": "details",
+                      "label": "Details"
+                    },
+                    "children": [
+                      {
+                        "type": "group",
+                        "attrs": {
+                          "name": "details-fields",
+                          "label": "",
+                          "className": "col-12 sm:col-12 md:col-6 lg:col-6"
+                        },
+                        "children": [
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "title"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "name"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "iconName",
+                              "editWidget": "SolidIconEditWidget",
+                              "viewWidget": "SolidIconViewWidget"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "image"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "description"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "categories"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "configurationSchema",
+                              "editWidget": "AgentToolGroupSchemaEditWidget"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "module"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "page",
+                    "attrs": {
+                      "name": "tools",
+                      "label": "Tools"
+                    },
+                    "children": [
+                      {
+                        "type": "group",
+                        "attrs": {
+                          "name": "tools-fields",
+                          "label": "",
+                          "className": "col-12"
+                        },
+                        "children": [
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "tools",
                               "showLabel": false
                             }
                           }

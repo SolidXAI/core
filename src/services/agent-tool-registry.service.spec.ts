@@ -60,3 +60,18 @@ it('preserves existing active tools during metadata-only saves', async () => {
   const saved = await service.update(1, { description: 'Updated description', status: 'active' } as any);
   expect(saved.status).toBe('active');
 });
+
+it('makes the checksum from the source as it is stored, without outer whitespace', async () => {
+  const { service } = fixture();
+  const created = await service.create({ type: 'custom', sourceCode: 'saved source\n' } as any);
+  expect(created).toMatchObject({ sourceCode: 'saved source', checksum });
+  const updated = await service.update(1, { sourceCode: 'changed source\n' } as any);
+  expect(updated).toMatchObject({ sourceCode: 'changed source', checksum: createHash('sha256').update('changed source').digest('hex') });
+});
+
+it('keeps an active tool active when only outer whitespace differs', async () => {
+  const { service, row } = fixture();
+  row.status = 'active';
+  const saved = await service.update(1, { sourceCode: 'saved source\n', status: 'active' } as any);
+  expect(saved.status).toBe('active');
+});
