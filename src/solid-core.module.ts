@@ -527,6 +527,7 @@ import { AgentRegistryController } from "./controllers/agent-registry.controller
 import { AgentChatController } from './controllers/agent-chat.controller';
 import { AgentChatService } from './services/agent-chat.service';
 import { AgentEmbedController } from './controllers/agent-embed.controller';
+import { AgentProviderController } from './controllers/agent-provider.controller';
 import { AdminEmbedController } from './controllers/admin-embed.controller';
 import { AgentToolRegistryController } from "./controllers/agent-tool-registry.controller";
 import { AgentSkillRegistryController } from "./controllers/agent-skill-registry.controller";
@@ -747,6 +748,7 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     SecretController,
     AgentRegistryController,
     AgentEmbedController,
+    AgentProviderController,
     AgentChatController,
     AdminEmbedController,
     AgentToolRegistryController,

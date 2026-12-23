@@ -28,4 +28,17 @@ describe('AgentHub integration enablement', () => {
             'https://hub.example/api/processes', 'https://hub.example/api/catalog/reseed',
         ]);
     });
+
+    it('sends whichever auth header object it receives, preserving Bearer strings for existing callers', async () => {
+        const { service, request } = setup(true);
+        await service.listProviders({ 'solidx-api-key': 'k-123' }, true);
+        await service.saveProviderSettings({ Authorization: 'Bearer jwt' }, 'codex', { enabled: false });
+        await service.listProcesses('Bearer legacy');
+
+        expect(request.mock.calls.map(([args]) => args.headers)).toEqual([
+            { 'solidx-api-key': 'k-123' },
+            { Authorization: 'Bearer jwt' },
+            { Authorization: 'Bearer legacy' },
+        ]);
+    });
 });

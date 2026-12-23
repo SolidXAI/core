@@ -69,7 +69,7 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
     if (createDto?.isBuiltin === true || createDto?.isBuiltin === 'true') {
       throw new ForbiddenException('Built-in agents cannot be created via API.');
     }
-    return super.create({ ...createDto, isBuiltin: false, requiredInputs: normalizeAgentRequiredInputs(createDto.requiredInputs), configVersion: 1 }, files, solidRequestContext);
+    return super.create({ ...createDto, fastModelKey: createDto.fastModelKey ?? "", isBuiltin: false, requiredInputs: normalizeAgentRequiredInputs(createDto.requiredInputs), configVersion: 1 }, files, solidRequestContext);
   }
 
   override async createMany(createDtos: any[], solidRequestContext: any = {}): Promise<AgentRegistry[]> {

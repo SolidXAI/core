@@ -480,6 +480,15 @@ const getSolidCoreSettings = (isProd: boolean) =>
       helpText: "Enables the SolidX Agent Hub integration.",
     },
     {
+      // Which CLI providers (Claude, Codex, ...) are turned off on AgentHub's Providers page, as
+      // {"providers": {"codex": false}}. AgentHub writes the row itself, so every AgentHub worker follows the same
+      // switches. SystemEnv keeps it out of the settings screen and the settings API (not editable here).
+      moduleName: "solid-core",
+      key: "agentHubProviderSwitches",
+      value: null,
+      level: SettingLevel.SystemEnv,
+    },
+    {
       moduleName: "solid-core",
       key: "solidxAgentHubPublicWsScheme",
       value: process.env.AGENT_HUB_PUBLIC_WS_SCHEME || "ws",
