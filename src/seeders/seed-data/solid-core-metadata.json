@@ -15494,10 +15494,11 @@
     {
       "displayName": "Providers",
       "name": "agent-providers-menu-item",
-      "sequenceNumber": 10,
+      "sequenceNumber": 11,
       "actionUserKey": "agent-providers-action",
       "moduleUserKey": "solid-core",
-      "parentMenuItemUserKey": "agent-menu-item",
+      "parentMenuItemUserKey": "",
+      "menuGroupUserKey": "agent-builder-menu-group",
       "iconName": "hub"
     },
     {
