@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Param, UploadedFiles, UseInterceptors, Put, Get, Query, Delete, Patch, ParseIntPipe } from '@nestjs/common';
+import { Controller, Post, Body, Param, Headers, UploadedFiles, UseInterceptors, Put, Get, Query, Delete, Patch, ParseIntPipe } from '@nestjs/common';
 import { AnyFilesInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { SolidRequestContextDecorator } from '../decorators/solid-request-context.decorator';
@@ -29,6 +29,17 @@ export class AgentRegistryController {
     return this.service.insertMany(createDtos, filesArray, solidRequestContext);
   }
 
+
+  @ApiBearerAuth("jwt")
+  @Post('/propose')
+  propose(
+    @Body() dto: Partial<CreateAgentRegistryDto>,
+    @SolidRequestContextDecorator() solidRequestContext: SolidRequestContextDto,
+    // Sent by the Agent Hub runtime with every custom_api_request, so the model never handles it.
+    @Headers('x-agenthub-session-id') agentSessionId?: string,
+  ) {
+    return this.service.propose(dto, solidRequestContext, agentSessionId);
+  }
 
   @ApiBearerAuth("jwt")
   @Put(':id')

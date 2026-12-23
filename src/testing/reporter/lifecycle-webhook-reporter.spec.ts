@@ -209,6 +209,37 @@ describe("LifecycleWebhookReporter", () => {
     ]);
   });
 
+  it("holds back a failed attempt that is retried and flags the pass on retry", async () => {
+    const sent = await capture((r) => {
+      r.onRunStart({ total: 1, startedAt: new Date().toISOString(), scenarioIds: ["a"] });
+      r.onScenarioStart(scenario("a"));
+      r.onScenarioEnd(scenario("a"), { ok: false, error: new Error("cold"), durationMs: 1, attempt: 1, willRetry: true });
+      r.onScenarioStart(scenario("a"));
+      r.onScenarioEnd(scenario("a"), { ok: true, durationMs: 1, attempt: 2, passedOnRetry: true, firstError: new Error("cold") });
+    });
+    expect(sent.filter((e) => e.event === "scenario.start")).toHaveLength(1);
+    const ends = sent.filter((e) => e.event === "scenario.end").map((e) => e.data as any);
+    expect(ends).toHaveLength(1);
+    expect(ends[0]).toMatchObject({ ok: true, status: "passed", passedOnRetry: true, attempts: 2 });
+    expect(ends[0].retriedError).toContain("cold");
+    expect(sent.find((e) => e.event === "run.end")!.data).toMatchObject({ ok: true, passed: 1, failed: 0, passedOnRetry: 1 });
+  });
+
+  it("a scenario that fails every attempt sends one scenario.end with its attempts", async () => {
+    const sent = await capture((r) => {
+      r.onRunStart({ total: 1, startedAt: new Date().toISOString(), scenarioIds: ["a"] });
+      r.onScenarioStart(scenario("a"));
+      r.onScenarioEnd(scenario("a"), { ok: false, error: new Error("one"), durationMs: 1, attempt: 1, willRetry: true });
+      r.onScenarioStart(scenario("a"));
+      r.onScenarioEnd(scenario("a"), { ok: false, error: new Error("two"), durationMs: 1, attempt: 2 });
+    });
+    const ends = sent.filter((e) => e.event === "scenario.end").map((e) => e.data as any);
+    expect(ends).toHaveLength(1);
+    expect(ends[0]).toMatchObject({ ok: false, status: "failed", attempts: 2 });
+    expect(ends[0].passedOnRetry).toBeUndefined();
+    expect(sent.find((e) => e.event === "run.end")!.data).toMatchObject({ passed: 0, failed: 1 });
+  });
+
   it("run.end is not ok when the runner reported a failed run", async () => {
     const sent = await capture((r) => {
       r.onRunStart({ total: 1, startedAt: new Date().toISOString(), scenarioIds: ["a"] });

@@ -2,6 +2,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsNumber,
   IsObject,
   IsOptional,
   IsString,
@@ -113,6 +114,11 @@ export class TestRunRequestDto {
   @IsOptional()
   @IsBoolean()
   failFast?: boolean;
+
+  /** Extra attempts for a failed scenario, clamped to 0..3. Default 1: a first run against a cold app often fails once and passes on the retry. A scenario's own `retries` wins. */
+  @IsOptional()
+  @IsNumber()
+  retries?: number;
 
   @IsOptional()
   @IsArray()

@@ -315,4 +315,9 @@ export class UpdateAgentRegistryDto {
     @IsString()
     @ApiProperty({ required: false, nullable: true, description: "Destination for signed AgentHub session completion events." })
     webhookUrl?: string | null;
+
+    @IsOptional()
+    @IsString()
+    @ApiProperty({ required: false, nullable: true, description: "Agent chat session in which SolidX Native proposed this agent." })
+    proposalSessionId?: string | null;
 }

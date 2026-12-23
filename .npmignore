@@ -25,3 +25,6 @@ CLAUDE.md
 
 # Claude Code config
 .claude/
+
+# Local agent context file (repo root only)
+/AGENTS.md

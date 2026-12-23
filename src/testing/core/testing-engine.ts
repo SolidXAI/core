@@ -5,6 +5,7 @@ import { normalizeBlock } from "./normalize-steps";
 import { StepRegistry } from "./step-registry";
 import { scenarioNeedsMobile } from "../runner/lifecycle";
 import { withTimeout } from "./timeout";
+import { MAX_RUN_RETRIES } from "../runner/resolve-retries";
 
 /**
  * Path of a step inside `scenario.steps`, matching the file layout so a consumer can
@@ -52,14 +53,21 @@ const SLOW_CALL_REPORT_MS = 2000;
 
 export class TestingEngine {
   private readonly registry: StepRegistry;
-  private readonly defaults?: { timeoutMs?: number; retries?: number };
+  private readonly defaults?: { timeoutMs?: number; retries?: number; retriesOverride?: boolean };
+  private readonly shouldRetry?: (error: unknown) => boolean;
 
+  /**
+   * `shouldRetry`, when given, is asked after a failed attempt that has retries left; returning false ends the scenario
+   * with that failure (a canceled run, an error that is not a test failure).
+   */
   constructor(
     registry: StepRegistry,
-    defaults?: { timeoutMs?: number; retries?: number },
+    defaults?: { timeoutMs?: number; retries?: number; retriesOverride?: boolean },
+    shouldRetry?: (error: unknown) => boolean,
   ) {
     this.registry = registry;
     this.defaults = defaults;
+    this.shouldRetry = shouldRetry;
   }
 
   /**
@@ -73,14 +81,28 @@ export class TestingEngine {
     setup: ScenarioSetup[] = [],
     beforeRetry?: (attempt: number) => Promise<Omit<TestContext, "scenarioId" | "scenarioType" | "params">>,
   ): Promise<void> {
-    const retries = scenario.retries ?? this.defaults?.retries ?? 0;
+    // A retries value set for the whole run (retriesOverride) wins over the scenario's own; a scenario's own is capped at 3.
+    const retries = this.defaults?.retriesOverride && this.defaults.retries !== undefined
+      ? this.defaults.retries
+      : Math.min(MAX_RUN_RETRIES, scenario.retries ?? this.defaults?.retries ?? 0);
     const maxAttempts = Math.max(0, retries) + 1;
     const scenarioTimeoutMs =
       scenario.timeoutMs ?? this.defaults?.timeoutMs;
 
     let attemptBase = ctxBase;
+    let firstError: unknown;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-      if (attempt > 1 && beforeRetry) attemptBase = await beforeRetry(attempt);
+      if (attempt > 1 && beforeRetry) {
+        try {
+          attemptBase = await beforeRetry(attempt);
+        } catch (err) {
+          // The failed attempt was held back by reporters as "will retry"; this is the scenario's final result.
+          const r = ctxBase.reporter;
+          r.onScenarioStart(scenario);
+          r.onScenarioEnd(scenario, { ok: false, error: err, durationMs: 0, attempt });
+          throw err;
+        }
+      }
       const ctx: TestContext = {
         ...attemptBase,
         scenarioId: scenario.id,
@@ -97,9 +119,11 @@ export class TestingEngine {
       // events; they're only flushed to the reporter if the scenario fails below).
       ctx.ui?.resetCapture();
       const usesMobile = scenarioNeedsMobile(scenario) && !!ctx.mobile?.isStarted();
-      if (usesMobile) await ctx.mobile?.resetCapture();
+      let willRetry = false;
 
       try {
+        // Inside the try so a failure here still ends the scenario (a held-back retried attempt needs its final end).
+        if (usesMobile) await ctx.mobile?.resetCapture();
         const execute = async () => {
           for (const part of setup) {
             await this.runSetup(part, ctx);
@@ -161,6 +185,9 @@ export class TestingEngine {
         }
 
         const durationMs = Date.now() - scenarioStart;
+        // Decided here so the reporter can hold back a failed attempt that is about to be retried.
+        willRetry = !!scenarioError && attempt < maxAttempts && (this.shouldRetry?.(scenarioError) ?? true);
+        if (scenarioError && attempt === 1) firstError = scenarioError;
         // Only browser scenarios are in the run video: an API scenario shows nothing in it, so it gets no place there.
         if (scenario.type === "ui") ctx.ui?.recordScenario({
           scenarioId: scenario.id,
@@ -180,6 +207,9 @@ export class TestingEngine {
           error: scenarioError,
           durationMs,
           ...(heals.length ? { heals } : {}),
+          ...(maxAttempts > 1 ? { attempt } : {}),
+          ...(willRetry ? { willRetry: true } : {}),
+          ...(!scenarioError && attempt > 1 ? { passedOnRetry: true, firstError } : {}),
         });
       }
 
@@ -187,7 +217,8 @@ export class TestingEngine {
         return;
       }
 
-      if (attempt >= maxAttempts) {
+      // Same decision the reporter was given: a held-back attempt must be followed by another attempt.
+      if (!willRetry) {
         throw scenarioError;
       }
     }

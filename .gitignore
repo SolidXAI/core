@@ -28,3 +28,6 @@ dist-tests/
 .env.*
 .env-*
 docs
+
+# Local agent context file (repo root only)
+/AGENTS.md

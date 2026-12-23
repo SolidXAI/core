@@ -8,10 +8,10 @@ import { CRUDService } from 'src/services/crud.service';
 import { MenuItemMetadata } from '../entities/menu-item-metadata.entity';
 import { UpdateMenuItemMetadataDto } from '../dtos/update-menu-item-metadata.dto';
 import { ActiveUserData } from 'src/interfaces/active-user-data.interface';
-import { ModuleMetadata } from '../entities/module-metadata.entity';
 import { kebabCase } from 'lodash';
 import { MenuItemMetadataRepository } from 'src/repository/menu-item-metadata.repository';
 import { SavedFiltersRepository } from 'src/repository/saved-filters.repository';
+import { PUBLIC_MEDIA_URL_PREFIX } from './file/media-storage-paths';
 
 @Injectable()
 export class MenuItemMetadataService extends CRUDService<MenuItemMetadata> {
@@ -41,7 +41,7 @@ export class MenuItemMetadataService extends CRUDService<MenuItemMetadata> {
 
   async upsert(updateSolidMenuItemDto: UpdateMenuItemMetadataDto) {
     // Leave out all the extra attributes only keep the ones we are interested in updating.
-    const { moduleUserKey, parentMenuItemUserKey, actionUserKey, rolesIds, rolesCommand, ...cleanUpdateSolidMenuItemDto } = updateSolidMenuItemDto;
+    const { moduleUserKey, menuGroupUserKey, parentMenuItemUserKey, actionUserKey, rolesIds, rolesCommand, ...cleanUpdateSolidMenuItemDto } = updateSolidMenuItemDto;
 
     // First check if module already exists using name
     const existingMenuItem = await this.repo.findOne({
@@ -67,101 +67,94 @@ export class MenuItemMetadataService extends CRUDService<MenuItemMetadata> {
 
 
   async findUserMenus(activeUser: ActiveUserData) {
-    // 1. For the users role, fire a query to load all menus that this role has access to. 
-    // const usersMenuItems = this.solidMenuItemRepo.find({
-    //     where: {
-    //         roles: {
-    //             name: In(activeUser.roles)
-    //         }
-    //     },
-    //     relations: ['module', 'parentMenuItem', 'action']
-    // });
-    const qb = await this.repo.createSecurityRuleAwareQueryBuilder('menuItem')
+    if (!activeUser.roles.length) return [];
+
+    const qb = await this.repo.createSecurityRuleAwareQueryBuilder('menuItem');
 
     const menuItems = await qb
       .leftJoinAndSelect('menuItem.module', 'module')
+      .leftJoinAndSelect('menuItem.menuGroup', 'menuGroup')
       .leftJoinAndSelect('menuItem.parentMenuItem', 'parentMenuItem')
       .leftJoinAndSelect('menuItem.action', 'action')
       .leftJoinAndSelect('action.model', 'model') // Join the model relation of action
       .leftJoinAndSelect('action.view', 'view') // Join the view relation of action
       .leftJoinAndSelect('menuItem.roles', 'roles')
       .where('roles.name IN (:...roleNames)', { roleNames: activeUser.roles })
+      .andWhere(query => {
+        const members = query.subQuery()
+          .select('1')
+          .from(MenuItemMetadata, 'groupMember')
+          .where('groupMember.menuGroup = menuItem.id')
+          .getQuery();
+        // A menu used as a group is rendered through its members.
+        return `(menuItem.action IS NOT NULL OR menuItem.parentMenuItem IS NOT NULL OR NOT EXISTS ${members})`;
+      })
       .addOrderBy('module.menuSequenceNumber', 'ASC')
       .addOrderBy('menuItem.sequenceNumber', 'ASC')
       .getMany();
 
-    // 2. First arrange the output of the above query by module based on module
-    const modulesToMenuItemsMap = new Map<string, MenuItemMetadata[]>();
-    const modulesMap = new Map<string, ModuleMetadata>();
-    menuItems.forEach(menuItem => {
-      const moduleName = menuItem.module.name;
-
-      // Keep track of all menu items under a given module.
-      if (!modulesToMenuItemsMap.has(moduleName)) {
-        modulesToMenuItemsMap.set(moduleName, []);
-      }
-      modulesToMenuItemsMap.get(moduleName).push(menuItem);
-
-      // Keep track of the modules information separately.
-      if (!modulesMap.has(moduleName)) {
-        modulesMap.set(moduleName, menuItem.module);
-      }
-    });
-
-    // 3. Then for each module, do a recursive compilation of children based on parentMenuItem, while doing this use the relation - action to get hold of the path. 
-    const menu: any[] = [];
-
-    // modulesToMenuItemsMap.forEach((menuItems, moduleName) => {
-    //   const rootMenuItems = menuItems.filter(item => !item.parentMenuItem);
-    //   const moduleMetadata = modulesMap.get(moduleName);
-
-    //   const moduleMenu = {
-    //     title: moduleMetadata.displayName,
-    //     // No need for path the module level.
-    //     // path: ``,
-    //     key: moduleName.toLowerCase().replace(/\s+/g, '-'),
-    //     // TODO: We need to add the module icon as part of the metadata so it can be brought here. 
-    //     // icon: `/images/menu/${moduleName.toLowerCase().replace(/\s+/g, '-')}.svg`,
-    //     children: this.buildMenuTree(rootMenuItems, menuItems, activeUser),
-    //     icon: moduleMetadata.menuIconUrl,
-    //   };
-
-    //   menu.push(moduleMenu);
-    // });
-    for (const [moduleName, menuItemsForModule] of modulesToMenuItemsMap.entries()) {
-      const rootMenuItems = menuItemsForModule.filter(item => !item.parentMenuItem);
-      const moduleMetadata = modulesMap.get(moduleName);
-
-      const moduleMenu = {
-        title: moduleMetadata.displayName,
-        key: moduleName.toLowerCase().replace(/\s+/g, '-'),
-        children: await this.buildMenuTree(rootMenuItems, menuItemsForModule, activeUser), // ✅ await here
-        icon: moduleMetadata.menuIconUrl,
-      };
-
-      menu.push(moduleMenu);
+    const menu = [];
+    const menusByModule = new Map<string, MenuItemMetadata[]>();
+    for (const item of menuItems) {
+      const items = menusByModule.get(item.module.name) ?? [];
+      items.push(item);
+      menusByModule.set(item.module.name, items);
     }
 
+    for (const items of menusByModule.values()) {
+      const module = items[0].module;
+      const moduleKey = module.name.toLowerCase().replace(/\s+/g, '-');
+      const childrenByParent = new Map<number, MenuItemMetadata[]>();
+      const rootsByGroup = new Map<number | null, { group: MenuItemMetadata | null; roots: MenuItemMetadata[] }>();
+      for (const item of items) {
+        if ((item.parentMenuItem || item.menuGroup) && item.action?.type === 'solid' &&
+            !this.crudHelperService.hasReadPermissionOnModel(activeUser, item.action.model.singularName)) {
+          continue;
+        }
 
-    return menu.filter(m => m.children.length > 0);
+        if (item.parentMenuItem) {
+          const siblings = childrenByParent.get(item.parentMenuItem.id) ?? [];
+          siblings.push(item);
+          childrenByParent.set(item.parentMenuItem.id, siblings);
+          continue;
+        }
+
+        // A root's group determines the section for its entire parent/child tree.
+        const group = item.menuGroup ?? null;
+        const groupId = group?.id ?? null;
+        const section = rootsByGroup.get(groupId) ?? { group, roots: [] };
+        section.roots.push(item);
+        rootsByGroup.set(groupId, section);
+      }
+
+      const sections = [...rootsByGroup.values()].sort((a, b) =>
+        (a.group?.sequenceNumber ?? Number.MAX_SAFE_INTEGER) -
+        (b.group?.sequenceNumber ?? Number.MAX_SAFE_INTEGER));
+      for (const { group, roots } of sections) {
+        const groupIcon = group?.iconName;
+        const usesMediaIcon = groupIcon?.replace(/^\//, '').startsWith(`${PUBLIC_MEDIA_URL_PREFIX}/`);
+        menu.push({
+          title: group ? group.displayName || group.name : module.displayName,
+          key: group ? `menu-group:${moduleKey}:${group.name}` : moduleKey,
+          ...(group ? { moduleKey } : {}),
+          ...(groupIcon && !usesMediaIcon ? { iconName: groupIcon } : {}),
+          children: await this.buildMenuTree(roots, childrenByParent, activeUser),
+          icon: usesMediaIcon ? groupIcon : module.menuIconUrl,
+        });
+      }
+    }
+
+    return menu;
   }
 
-  // Recursive function to build the tree
-  private async buildMenuTree(rootItems: MenuItemMetadata[], allMenuItems: MenuItemMetadata[], activeUser: ActiveUserData): Promise<any[]> {
-    const menuItemsData = await Promise.all(
+  private async buildMenuTree(
+    rootItems: MenuItemMetadata[],
+    childrenByParent: Map<number, MenuItemMetadata[]>,
+    activeUser: ActiveUserData,
+  ): Promise<any[]> {
+    return Promise.all(
       rootItems.map(async rootItem => {
-        const allowedMenuItems = allMenuItems.filter(i => {
-          if (!i.parentMenuItem) {
-            return true
-          } else {
-            if (i.action.type === 'custom') {
-              return true;
-            }
-            return this.crudHelperService.hasReadPermissionOnModel(activeUser, i.action.model.singularName)
-          }
-        });
-        // Get immediate children of the current loop variable menuItem.
-        const children = allowedMenuItems.filter(item => item.parentMenuItem && item.parentMenuItem.id === rootItem.id);
+        const children = childrenByParent.get(rootItem.id) ?? [];
         const menuItemId = rootItem?.id ?? "";
         const menuItemName = rootItem?.name ?? "";
         const actionId = rootItem?.action?.id ?? "";
@@ -206,12 +199,11 @@ export class MenuItemMetadataService extends CRUDService<MenuItemMetadata> {
           isSystem: (rootItem.action?.model?.isSystem ?? false) || rootItem.module?.name === "solid-core",
         }
         if (children.length > 0) {
-          data["children"] = await this.buildMenuTree(children, allMenuItems, activeUser);
+          data["children"] = await this.buildMenuTree(children, childrenByParent, activeUser);
         }
         return data;
 
       }));
-    return menuItemsData.filter(mi => mi && mi)
   }
 
 

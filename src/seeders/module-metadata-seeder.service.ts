@@ -20,7 +20,7 @@ import { ListOfValuesService } from 'src/services/list-of-values.service';
 import { SettingService } from 'src/services/setting.service';
 import { SmsTemplateService } from 'src/services/sms-template.service';
 import { UserService } from 'src/services/user.service';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, In, IsNull, Repository } from 'typeorm';
 import { CreateModelMetadataDto } from '../dtos/create-model-metadata.dto';
 import { CreateModuleMetadataDto } from '../dtos/create-module-metadata.dto';
 import { getDynamicModuleNamesBasedOnMetadata } from '../helpers/module.helper';
@@ -770,16 +770,17 @@ export class ModuleMetadataSeederService {
     // Ok
     private async seedMenus(overallMetadata: any): Promise<{ pruned: number; upserted: number }> {
         const menus = this.getSeedArray<any>(overallMetadata?.menus);
-        const pruned = this.enablePruning ? await this.timeOperation('prune-menus', () => this.pruneMenus(menus, overallMetadata?.moduleMetadata?.name), {
-            moduleName: overallMetadata?.moduleMetadata?.name,
-            component: 'menus',
-            serviceCall: 'pruneMenus',
-        }) : 0;
-        await this.timeOperation('handle-menus', () => this.handleSeedMenus(menus), {
-            moduleName: overallMetadata?.moduleMetadata?.name,
+        const moduleName = overallMetadata?.moduleMetadata?.name;
+        await this.timeOperation('handle-menus', () => this.handleSeedMenus(menus, moduleName), {
+            moduleName,
             component: 'menus',
             serviceCall: 'handleSeedMenus',
         });
+        const pruned = this.enablePruning ? await this.timeOperation('prune-menus', () => this.pruneMenus(menus, moduleName), {
+            moduleName,
+            component: 'menus',
+            serviceCall: 'pruneMenus',
+        }) : 0;
         return { pruned, upserted: menus.length };
     }
 
@@ -1507,7 +1508,7 @@ export class ModuleMetadataSeederService {
     }
 
     // Ok
-    private async handleSeedMenus(menus: any) {
+    private async handleSeedMenus(menus: any, moduleName: string) {
         if (!menus) {
             return;
         }
@@ -1547,6 +1548,13 @@ export class ModuleMetadataSeederService {
                     })
                     : null;
 
+                const menuGroup = m.menuGroupUserKey
+                    ? await menuRepo.findOne({ where: { name: m.menuGroupUserKey, module: { id: module?.id } }, select: ['id'] })
+                    : null;
+                if (m.menuGroupUserKey && !menuGroup) {
+                    throw new Error(`Menu ${m.name} references unknown menu group ${m.menuGroupUserKey}.`);
+                }
+
                 // Check if a menu with this name already exists
                 const existing = await this.timeOperation('menu-existing-find-one', () => menuRepo.findOne({
                     where: { name: m.name },
@@ -1554,6 +1562,7 @@ export class ModuleMetadataSeederService {
                         action: true,
                         module: true,
                         parentMenuItem: true,
+                        menuGroup: true,
                     },
                 }), {
                     component: 'menus',
@@ -1568,6 +1577,7 @@ export class ModuleMetadataSeederService {
                     action,
                     module,
                     parentMenuItem,
+                    menuGroup: m.menuGroupUserKey === undefined ? undefined : menuGroup,
                     sequenceNumber: m.sequenceNumber,
                     iconName: m.iconName,
                 };
@@ -1579,6 +1589,7 @@ export class ModuleMetadataSeederService {
                     || existing.action?.id !== base.action?.id
                     || existing.module?.id !== base.module?.id
                     || existing.parentMenuItem?.id !== base.parentMenuItem?.id
+                    || (base.menuGroup !== undefined && existing.menuGroup?.id !== base.menuGroup?.id)
                     : true;
 
                 if (existing && !hasChanges) {
@@ -1596,6 +1607,25 @@ export class ModuleMetadataSeederService {
                     serviceCall: 'menuRepo.save',
                     details: `menu=${m.name}`,
                 });
+            }
+
+            // Retire the old Solid Core Agent folder after reparenting its seeded menus.
+            if (moduleName === 'solid-core' && menus.some(menu => menu.menuGroupUserKey === 'agent-builder-menu-group')) {
+                const oldAgentMenu = await menuRepo.findOneBy({
+                    name: 'agent-menu-item',
+                    module: { name: moduleName },
+                    action: IsNull(),
+                    menuGroup: IsNull(),
+                });
+                if (oldAgentMenu && !(await menuRepo.exists({
+                    where: [
+                        { parentMenuItem: { id: oldAgentMenu.id } },
+                        { menuGroup: { id: oldAgentMenu.id } },
+                    ],
+                    withDeleted: true,
+                }))) {
+                    await menuRepo.remove(oldAgentMenu);
+                }
             }
 
             // 2) Fetch ids for batching
