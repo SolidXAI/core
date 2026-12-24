@@ -75,3 +75,11 @@ it('keeps an active tool active when only outer whitespace differs', async () =>
   const saved = await service.update(1, { sourceCode: 'saved source\n', status: 'active' } as any);
   expect(saved.status).toBe('active');
 });
+
+it('refuses to publish a tool while its group is not configured', async () => {
+  const { service, row } = fixture();
+  row.toolGroup = { title: 'Slack', configured: false };
+  await expect(service.update(1, { status: 'active', checksum } as any)).rejects.toThrow('Configure the tool group "Slack"');
+  row.toolGroup.configured = true;
+  expect((await service.update(1, { status: 'active', checksum } as any)).status).toBe('active');
+});

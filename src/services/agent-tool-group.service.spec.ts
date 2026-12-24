@@ -1,5 +1,5 @@
-import { AgentToolGroupService } from './agent-tool-group.service';
-import { isConfigured } from '../helpers/agent-tool-group-configuration';
+import { AgentToolGroupService, markToolGroupsNotConfigured } from './agent-tool-group.service';
+import { asksForTheSame, hasRequiredValues, secretKeysOf, keepFittingValues } from '../helpers/agent-tool-group-configuration';
 import { CRUDService } from './crud.service';
 
 const schema = [
@@ -56,12 +56,83 @@ describe('AgentToolGroupService.update', () => {
     });
 });
 
+describe('AgentToolGroupService configured flag', () => {
+    const required = [{ name: 'token', displayName: 'Token', type: 'secret', required: true }, { name: 'note', type: 'shortText' }];
+    const saved = { id: 5, configurationSchema: JSON.stringify(required), configurationValues: '{"token":"$SLACK"}', configured: true };
+    let spies: jest.SpyInstance[];
+    beforeEach(() => {
+        spies = [
+            jest.spyOn(CRUDService.prototype, 'update').mockImplementation(async (_id: number, dto: any) => dto),
+            jest.spyOn(CRUDService.prototype, 'create').mockImplementation(async (dto: any) => dto),
+            jest.spyOn(CRUDService.prototype, 'createMany').mockImplementation(async (dtos: any[]) => dtos),
+        ];
+    });
+    afterEach(() => spies.forEach((spy) => spy.mockRestore()));
+
+    function serviceWith(activeSecrets: string[] = ['SLACK']) {
+        const service: AgentToolGroupService = Object.create(AgentToolGroupService.prototype);
+        const secrets = { find: async () => activeSecrets.map((key) => ({ key })) };
+        Object.assign(service, { repo: { findOne: async () => saved }, entityManager: { getRepository: () => secrets } });
+        return service;
+    }
+    const update = async (dto: any, secrets?: string[]): Promise<any> => serviceWith(secrets).update(5, dto, [], true);
+
+    it('is true once complete values are saved, and false when one is missing', async () => {
+        expect((await update({ configurationValues: '{"token":"$SLACK"}' })).configured).toBe(true);
+        expect((await update({ configurationValues: '{"note":"x"}' })).configured).toBe(false);
+    });
+
+    it('is false when a chosen secret does not exist or is not active', async () => {
+        expect((await update({ configurationValues: '{"token":"$SLACK"}' }, [])).configured).toBe(false);
+    });
+
+    it('becomes false when the schema asks for something else, even if no value is missing', async () => {
+        expect((await update({ configurationSchema: JSON.stringify([...required, { name: 'channel', type: 'shortText' }]) })).configured).toBe(false);
+    });
+
+    it('stays as it is when only labels or the order change, or the configuration is not part of the update', async () => {
+        const relabelled = [required[1], { ...required[0], displayName: 'Bot token' }];
+        expect(await update({ configurationSchema: JSON.stringify(relabelled) })).not.toHaveProperty('configured');
+        expect(await update({ title: 'Slack' })).toEqual({ title: 'Slack' });
+    });
+
+    it('is true when no settings are left', async () => {
+        expect((await update({ configurationSchema: '[]' })).configured).toBe(true);
+    });
+
+    it('cannot be set by the caller', async () => {
+        expect(await update({ title: 'Slack', configured: true })).toEqual({ title: 'Slack' });
+        expect(await serviceWith().create({ configurationSchema: required, configured: true })).toMatchObject({ configured: false });
+    });
+
+    it('is worked out for new groups', async () => {
+        expect(await serviceWith().create({ name: 'plain' })).toMatchObject({ configured: true });
+        expect(await serviceWith().createMany([{ configurationSchema: required }, {}])).toMatchObject([{ configured: false }, { configured: true }]);
+    });
+
+    it('is filled in on start for groups that never had it', async () => {
+        const groups = { find: async () => [{ ...saved, id: 1 }, { ...saved, id: 2, configurationValues: null }], update: jest.fn() };
+        const service = serviceWith();
+        Object.assign(service, { entityManager: { getRepository: () => groups } });
+        await service.onApplicationBootstrap();
+        expect(groups.update.mock.calls).toEqual([[1, { configured: true }], [2, { configured: false }]]);
+    });
+
+    it('becomes false for the groups that use a secret that is gone', async () => {
+        const groups = { find: async () => [saved, { ...saved, id: 6, configurationValues: '{"token":"$OTHER"}' }], update: jest.fn() };
+        await markToolGroupsNotConfigured({ getRepository: () => groups } as any, ['SLACK']);
+        expect(groups.update).toHaveBeenCalledTimes(1);
+        expect(groups.update.mock.calls[0][0].id.value).toEqual([5]);
+        expect(groups.update.mock.calls[0][1]).toEqual({ configured: false });
+    });
+});
+
 describe('AgentToolGroupService.find', () => {
     const required = [{ name: 'token', type: 'secret', required: true }];
     const groups = [
-        { id: 1, name: 'jira', title: 'Jira', configurationSchema: JSON.stringify(required), configurationValues: '{"token":"$JIRA"}', categories: [{ id: 7 }, { id: 8 }], tools: [{ name: 'search_issues', type: 'custom' }] },
-        { id: 2, name: 'browser', title: 'Browser', categories: [{ id: 8 }], tools: [{ name: 'browser_open', type: 'solidx' }] },
-        { id: 3, name: 'mixed', title: 'Mixed', configurationSchema: required, configurationValues: { token: ' ' }, categories: [], tools: [{ name: 'a', type: 'solidx' }, { name: 'b', description: 'Sends MAIL', type: 'custom' }] },
+        { id: 1, name: 'jira', title: 'Jira', configurationSchema: JSON.stringify(required), configured: true, categories: [{ id: 7 }, { id: 8 }], tools: [{ name: 'search_issues', type: 'custom' }] },
+        { id: 2, name: 'browser', title: 'Browser', configured: true, categories: [{ id: 8 }], tools: [{ name: 'browser_open', type: 'solidx' }] },
+        { id: 3, name: 'mixed', title: 'Mixed', configurationSchema: required, configured: false, categories: [], tools: [{ name: 'a', type: 'solidx' }, { name: 'b', description: 'Sends MAIL', type: 'custom' }] },
         { id: 4, name: 'empty', title: 'Empty', categories: [], tools: [] },
     ];
     let superFind: jest.SpyInstance;
@@ -106,15 +177,61 @@ describe('AgentToolGroupService.find', () => {
     });
 });
 
-describe('isConfigured', () => {
+describe('keepFittingValues', () => {
+    it('drops the old value when the schema now fixes it', () => {
+        const open = { name: 'version', type: 'shortText' };
+        const fixed = { ...open, readonly: true, defaultValue: 'v2' };
+        expect(keepFittingValues([open], [fixed], { version: 'v1' })).toEqual({});
+        expect(keepFittingValues([fixed], [{ ...fixed, defaultValue: 'v3' }], { version: 'v2' })).toEqual({});
+        expect(keepFittingValues([fixed], [fixed], { version: 'v1' })).toEqual({ version: 'v1' });
+        expect(keepFittingValues([open], [{ ...open, readonly: true }], { version: 'v1' })).toEqual({ version: 'v1' });
+    });
+});
+
+describe('hasRequiredValues', () => {
     const setting = (rest: any) => [{ name: 'a', required: true, ...rest }];
     it.each([
-        ['no settings', null, null, false], ['a broken schema', 'not json', null, false], ['a missing value', setting({}), {}, false],
+        ['no settings', null, null, true], ['a broken schema', 'not json', null, true], ['a missing value', setting({}), {}, false],
         ['a default', setting({ defaultValue: 'x' }), {}, true], ['an empty list', setting({}), { a: [] }, false], ['zero and false', [...setting({}), { name: 'b', required: true }], { a: 0, b: false }, true],
         ['an optional setting', [{ name: 'a' }], {}, true], ['a hidden setting', setting({ visible: false }), {}, true],
         ['a setting another choice hides', [...setting({ visibleWhen: { mode: 'basic' } }), { name: 'mode', defaultValue: 'basic' }], { mode: 'oauth' }, true],
         ['a setting a default shows', [...setting({ visibleWhen: { mode: ['basic'] } }), { name: 'mode', defaultValue: 'basic' }], {}, false],
     ])('handles %s', (_name, schema: any, saved: any, expected) => {
-        expect(isConfigured(schema, saved)).toBe(expected);
+        expect(hasRequiredValues(schema, saved)).toBe(expected);
+    });
+});
+
+it('finds the secrets that saved values refer to', () => {
+    const fields = [{ name: 'token', type: 'secret' }, { name: 'note', type: 'shortText' }];
+    expect(secretKeysOf(fields, { token: '$A', note: '$B' })).toEqual(['A']);
+    expect(secretKeysOf(null, null)).toEqual([]);
+});
+
+it('compares what schemas ask for, not their texts', () => {
+    const field = { name: 'a', type: 'shortText', displayName: 'A' };
+    expect(asksForTheSame([field], [{ type: 'shortText', name: 'a', description: 'Help' }])).toBe(true);
+    expect(asksForTheSame([field], [{ ...field, required: true }])).toBe(false);
+});
+
+describe('AgentToolGroupService tool code', () => {
+    const service: AgentToolGroupService = Object.create(AgentToolGroupService.prototype);
+    const group = () => ({ id: 9, name: 'jira', tools: [{ id: 1, name: 'jira_search', status: 'active', sourceCode: 'print(1)' }] });
+    const summary = { id: 9, name: 'jira', tools: [{ id: 1, name: 'jira_search', status: 'active' }] };
+    afterEach(() => jest.restoreAllMocks());
+
+    it('is left out of a list of groups, and everything else stays', async () => {
+        jest.spyOn(CRUDService.prototype, 'find').mockResolvedValue({ meta: { totalRecords: 2 }, records: [group(), { id: 10, name: 'empty' }] });
+        expect(await service.find({ limit: 10 })).toEqual({ meta: { totalRecords: 2 }, records: [summary, { id: 10, name: 'empty' }] });
+    });
+
+    it('is left out of a filtered list with the hub counts', async () => {
+        jest.spyOn(CRUDService.prototype, 'find').mockResolvedValue({ meta: {}, records: [group()] });
+        jest.spyOn(service as any, 'loadForHub').mockResolvedValue([{ ...group(), categories: [] }]);
+        expect((await service.find({ search: 'jira', hubCounts: 'true' })).records).toEqual([summary]);
+    });
+
+    it('is left out of a single group', async () => {
+        jest.spyOn(CRUDService.prototype, 'findOne').mockResolvedValue(group() as any);
+        expect(await service.findOne(9)).toEqual(summary);
     });
 });

@@ -7,6 +7,7 @@ import { AgentSkillRegistry } from 'src/entities/agent-skill-registry.entity';
 import { ModuleMetadataHelperService } from 'src/helpers/module-metadata-helper.service';
 import { AgentSkill } from 'src/entities/agent-skill.entity';
 import { AgentRegistrySubscriber } from './agent-registry.subscriber';
+import { withMetadataFileLock } from './agenthub-metadata-sync.util';
 
 @Injectable()
 export class AgentSkillRegistrySubscriber implements EntitySubscriberInterface<AgentSkillRegistry> {
@@ -162,52 +163,56 @@ export class AgentSkillRegistrySubscriber implements EntitySubscriberInterface<A
         if (moduleName === SOLID_CORE_MODULE_NAME) return;
 
         const filePath = await this.moduleMetadataHelperService.getModuleMetadataFilePath(moduleName);
-        let metadata: any;
-        try {
-            this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-            metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
-            this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        } catch (error: any) {
-            this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
-            return;
-        }
-        const skills = Array.isArray(metadata.agenthubSkills) ? metadata.agenthubSkills : [];
-        const index = skills.findIndex((item: { name: string }) => item.name === skill.name);
-        const entry = {
-            name: skill.name,
-            type: skill.type,
-            iconName: skill.iconName,
-            description: skill.description,
-            body: skill.body,
-            tags: skill.tags.map((tag) => tag.name).sort(),
-            moduleUserKey: moduleName,
-        };
-        if (index === -1) skills.push(entry);
-        else skills[index] = entry;
-        metadata.agenthubSkills = skills;
-        this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
-        this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        await withMetadataFileLock(filePath, async () => {
+            let metadata: any;
+            try {
+                this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
+                this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            } catch (error: any) {
+                this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
+                return;
+            }
+            const skills = Array.isArray(metadata.agenthubSkills) ? metadata.agenthubSkills : [];
+            const index = skills.findIndex((item: { name: string }) => item.name === skill.name);
+            const entry = {
+                name: skill.name,
+                type: skill.type,
+                iconName: skill.iconName,
+                description: skill.description,
+                body: skill.body,
+                tags: skill.tags.map((tag) => tag.name).sort(),
+                moduleUserKey: moduleName,
+            };
+            if (index === -1) skills.push(entry);
+            else skills[index] = entry;
+            metadata.agenthubSkills = skills;
+            this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
+            this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        });
     }
 
     private async removeSkill(moduleName: string | undefined, name: string): Promise<void> {
         if (!moduleName || moduleName === SOLID_CORE_MODULE_NAME) return;
         const filePath = await this.moduleMetadataHelperService.getModuleMetadataFilePath(moduleName);
-        let metadata: any;
-        try {
-            this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-            metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
-            this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        } catch (error: any) {
-            this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
-            return;
-        }
-        if (!Array.isArray(metadata.agenthubSkills)) return;
-        const skills = metadata.agenthubSkills.filter((skill: { name?: string }) => skill.name !== name);
-        if (skills.length === metadata.agenthubSkills.length) return;
-        metadata.agenthubSkills = skills;
-        this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
-        this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        await withMetadataFileLock(filePath, async () => {
+            let metadata: any;
+            try {
+                this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
+                this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            } catch (error: any) {
+                this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
+                return;
+            }
+            if (!Array.isArray(metadata.agenthubSkills)) return;
+            const skills = metadata.agenthubSkills.filter((skill: { name?: string }) => skill.name !== name);
+            if (skills.length === metadata.agenthubSkills.length) return;
+            metadata.agenthubSkills = skills;
+            this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
+            this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        });
     }
 }

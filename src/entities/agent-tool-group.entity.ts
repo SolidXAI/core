@@ -28,6 +28,13 @@ export class AgentToolGroup extends CommonEntity {
     @Column({ type: 'simple-json', nullable: true, ...getColumnType('simpleJsonLargeText') })
     configurationValues?: any;
 
+    /**
+     * Whether the saved settings are complete, so the group's tools may be published. Set by AgentToolGroupService only;
+     * null means a row from before this column that has not been checked yet.
+     */
+    @Column({ ...getColumnType('boolean'), nullable: true })
+    configured?: boolean | null;
+
     /** Agent chat session in which SolidX Native works on this group; lets the UI reopen that chat. */
     @Column({ type: 'varchar', nullable: true })
     proposalSessionId?: string | null;

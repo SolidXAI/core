@@ -8,6 +8,7 @@ import { SecretRepository } from '../repository/secret.repository';
 import { EncryptionService } from './encryption.service';
 import { AgentSecret } from '../entities/agent-secret.entity';
 import { agentIdsForCatalog, markActiveAgentsDraft } from './agent-config-version.service';
+import { markToolGroupsNotConfigured } from './agent-tool-group.service';
 
 const MASKED_SECRET_VALUE = "********";
 
@@ -45,22 +46,29 @@ export class SecretService extends CRUDService<Secret> {
     isUpdate = false,
   ): Promise<Secret> {
     const preparedDto = this.prepareSecretForSave(updateDto, false);
+    const [keyBefore] = await this.activeKeys([id]);
     const saved = await super.update(id, preparedDto, files, isPartialUpdate, solidRequestContext, isUpdate);
     await markActiveAgentsDraft(this.entityManager, await agentIdsForCatalog(this.entityManager, AgentSecret, 'secret', [id]));
+    const [keyAfter] = await this.activeKeys([id]);
+    if (keyBefore && keyBefore !== keyAfter) await markToolGroupsNotConfigured(this.entityManager, [keyBefore]);
     return this.maskSecret(saved);
   }
 
   override async delete(id: number, solidRequestContext: any = {}) {
     const agentIds = await agentIdsForCatalog(this.entityManager, AgentSecret, 'secret', [id]);
+    const keys = await this.activeKeys([id]);
     const result = await super.delete(id, solidRequestContext);
     await markActiveAgentsDraft(this.entityManager, agentIds);
+    await markToolGroupsNotConfigured(this.entityManager, keys);
     return result;
   }
 
   override async deleteMany(ids: number[], solidRequestContext: any = {}) {
     const agentIds = await agentIdsForCatalog(this.entityManager, AgentSecret, 'secret', ids);
+    const keys = await this.activeKeys(ids);
     const result = await super.deleteMany(ids, solidRequestContext);
     await markActiveAgentsDraft(this.entityManager, agentIds);
+    await markToolGroupsNotConfigured(this.entityManager, keys);
     return result;
   }
 
@@ -187,6 +195,11 @@ export class SecretService extends CRUDService<Secret> {
     }
 
     return resolved;
+  }
+
+  private async activeKeys(ids: number[]): Promise<string[]> {
+    const secrets = await this.repo.find({ where: { id: In(ids ?? []), status: 'active' } as any, select: { key: true } as any });
+    return secrets.map((secret) => secret.key);
   }
 
   private prepareSecretForSave(dto: any, requireValue: boolean): any {

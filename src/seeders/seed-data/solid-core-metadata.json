@@ -8831,6 +8831,21 @@
             "enableAuditTracking": false
           },
           {
+            "name": "configured",
+            "displayName": "Configured",
+            "description": "Whether the saved settings are complete, so the tools can be published. Set by the server.",
+            "type": "boolean",
+            "isSystem": true,
+            "defaultValue": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "columnName": null,
+            "enableAuditTracking": true
+          },
+          {
             "name": "proposalSessionId",
             "displayName": "Proposal Session ID",
             "description": "Agent chat session in which SolidX Native works on this group.",

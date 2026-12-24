@@ -92,6 +92,31 @@ describe('AgentHub registry subscribers', () => {
         }
     });
 
+    it('keeps the file valid and applies every change when tools are deleted together', async () => {
+        const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'tool-bulk-delete-'));
+        const file = path.join(directory, 'metadata.json');
+        try {
+            const names = ['one', 'two', 'three', 'four', 'five'];
+            const filler = Array.from({ length: 2000 }, (_, index) => ({ name: `keep-${index}`, description: 'x'.repeat(300) }));
+            await fs.writeFile(file, JSON.stringify({ agenthubTools: [...filler, ...names.map((name) => ({ name, description: name.repeat(200) }))] }));
+            const helper = { getModuleMetadataFilePath: async () => file };
+            const manager = { getRepository: () => ({
+                findOne: async ({ where }: any) => ({ id: where.id, name: names[where.id - 1], module: { name: 'example-module' } }),
+                find: async () => [],
+            }) };
+            const subscriber = new AgentToolRegistrySubscriber({ subscribers: [] } as any, helper as any, {} as any);
+            await Promise.all(names.map(async (_, index) => {
+                const event = { entityId: index + 1, manager } as any;
+                await subscriber.beforeRemove(event);
+                await subscriber.afterRemove(event);
+            }));
+            const left = JSON.parse(await fs.readFile(file, 'utf8')).agenthubTools;
+            expect(left).toHaveLength(filler.length);
+        } finally {
+            await fs.rm(directory, { recursive: true, force: true });
+        }
+    });
+
     it('keeps digits in module metadata paths', async () => {
         const helper = new ModuleMetadataHelperService({} as any);
         expect(await helper.getModuleMetadataFilePath('thing7-agent-registry')).toBe(

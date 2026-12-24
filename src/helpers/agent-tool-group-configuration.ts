@@ -1,4 +1,6 @@
-type SettingDefinition = { name: string; type?: string; selectionStaticValues?: string[] };
+type SettingDefinition = { name: string; type?: string; selectionStaticValues?: string[]; readonly?: boolean; defaultValue?: unknown };
+
+const isUnset = (value: unknown) => value === undefined || value === null || value === '';
 
 /** JSON columns hold JSON text when they were saved through the API, and parsed JSON otherwise. */
 export function parseConfiguration(value: unknown): any {
@@ -21,33 +23,61 @@ function isStillOffered(setting: SettingDefinition, value: unknown): boolean {
     return (Array.isArray(value) ? value : [value]).every((item) => options.includes(String(item)));
 }
 
+/** Whether the new schema sets a read-only value that was not there before. It replaces the one people filled in. */
+function isNewlyFixed(current: SettingDefinition | undefined, next: SettingDefinition): boolean {
+    if (!next.readonly || isUnset(next.defaultValue)) return false;
+    return !current?.readonly || JSON.stringify(current.defaultValue) !== JSON.stringify(next.defaultValue);
+}
+
 /**
  * The saved values that still fit after a tool group's schema changed. A value is dropped when its setting was removed,
- * renamed or given another type, or when the chosen option is gone.
+ * renamed or given another type, when the chosen option is gone, or when the schema now fixes the value.
  */
 export function keepFittingValues(currentSchema: unknown, nextSchema: unknown, values: Record<string, unknown>): Record<string, unknown> {
     const current = settingsByName(currentSchema);
     const next = settingsByName(nextSchema);
     return Object.fromEntries(Object.entries(values).filter(([name, value]) => {
         const setting = next.get(name);
-        return setting !== undefined && setting.type === current.get(name)?.type && isStillOffered(setting, value);
+        return setting !== undefined && setting.type === current.get(name)?.type && isStillOffered(setting, value)
+            && !isNewlyFixed(current.get(name), setting);
     }));
 }
 
-type SettingRule = SettingDefinition & { required?: boolean; defaultValue?: unknown; visible?: boolean; visibleWhen?: Record<string, unknown> };
+type SettingRule = SettingDefinition & { required?: boolean; visible?: boolean; visibleWhen?: Record<string, unknown> };
 
-const isUnset = (value: unknown) => value === undefined || value === null || value === '';
 const isEmpty = (value: unknown) => isUnset(value) || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && !value.length);
 
-/**
- * Whether a group has settings and every required one that applies has a value or a default. Worked out from the schema and
- * the saved values, never stored. The Agent Hub UI shows the same answer as a chip: `groupSetup` in core-ui's toolsHubData.ts.
- */
-export function isConfigured(schema: unknown, savedValues: unknown): boolean {
+export const hasSettings = (schema: unknown) => settingsByName(schema).size > 0;
+
+/** Whether every required setting that applies has a value or a default. True for a group without settings. */
+export function hasRequiredValues(schema: unknown, savedValues: unknown): boolean {
     const settings = settingsByName(schema) as Map<string, SettingRule>;
     const values = parseConfiguration(savedValues) ?? {};
     const valueOf = (name: string) => (isUnset(values[name]) ? settings.get(name)?.defaultValue : values[name]);
     const applies = (setting: SettingRule) => setting.visible !== false && Object.entries(setting.visibleWhen ?? {})
         .every(([name, expected]) => (Array.isArray(expected) ? expected.includes(valueOf(name)) : valueOf(name) === expected));
-    return settings.size > 0 && [...settings.values()].every((setting) => !setting.required || !applies(setting) || !isEmpty(valueOf(setting.name)));
+    return [...settings.values()].every((setting) => !setting.required || !applies(setting) || !isEmpty(valueOf(setting.name)));
+}
+
+/** Keys of the Secrets the saved values refer to: a `secret` setting holds "$" plus the key. */
+export function secretKeysOf(schema: unknown, savedValues: unknown): string[] {
+    const values = parseConfiguration(savedValues) ?? {};
+    const keys = [...settingsByName(schema).values()].filter((setting) => setting.type === 'secret').map((setting) => values[setting.name])
+        .filter((value) => typeof value === 'string' && value.length > 1 && value.startsWith('$')).map((value) => value.slice(1));
+    return [...new Set<string>(keys)];
+}
+
+const TEXT_ONLY_KEYS = ['displayName', 'description', 'placeholder'];
+
+/** What one setting asks for, as text: everything but its labels, always in the same order. */
+function requirementsOf(setting: SettingDefinition): string {
+    const requirements = Object.entries(setting).filter(([key]) => !TEXT_ONLY_KEYS.includes(key));
+    return JSON.stringify(requirements.sort(([a], [b]) => a.localeCompare(b)));
+}
+
+/** Whether two schemas ask for the same settings. Order and texts such as labels do not matter. */
+export function asksForTheSame(currentSchema: unknown, nextSchema: unknown): boolean {
+    const current = [...settingsByName(currentSchema).values()].map(requirementsOf).sort();
+    const next = [...settingsByName(nextSchema).values()].map(requirementsOf).sort();
+    return JSON.stringify(current) === JSON.stringify(next);
 }

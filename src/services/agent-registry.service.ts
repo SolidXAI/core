@@ -173,7 +173,7 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
       stepLimit: 100,
       turnStepLimit: 20,
       costLimit: 3,
-      moduleUserKey: SOLID_CORE_MODULE_NAME,
+      moduleUserKey: dto.moduleUserKey?.trim() || SOLID_CORE_MODULE_NAME,
     }, [], solidRequestContext);
   }
 

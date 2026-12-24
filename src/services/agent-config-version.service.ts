@@ -58,6 +58,17 @@ export async function agentIdsForCatalog(
   return links.map((link) => link.agentRegistry?.id).filter((id): id is number => Number.isInteger(id));
 }
 
+/** The large texts of the records a link points to. Whoever needs one loads that record itself. */
+const LARGE_LINKED_TEXTS = { agentRegistry: 'systemPrompt', agentToolRegistry: 'sourceCode', agentSkillRegistry: 'body' };
+
+/** Many links can point to one record, so its large text would be sent once for each of them. */
+function withoutLargeTexts<T>(link: T): T {
+  for (const [relation, field] of Object.entries(LARGE_LINKED_TEXTS)) {
+    if (link?.[relation]) delete link[relation][field];
+  }
+  return link;
+}
+
 export abstract class AgentConfigLinkService<T extends CommonEntity> extends CRUDService<T> {
   constructor(
     entityManager: EntityManager,
@@ -86,6 +97,16 @@ export abstract class AgentConfigLinkService<T extends CommonEntity> extends CRU
     if (locked) {
       throw new ForbiddenException(`Built-in agent "${locked.name}" is read-only and its configuration links cannot be modified.`);
     }
+  }
+
+  override async find(basicFilterDto: any, solidRequestContext: any = {}): Promise<any> {
+    const result = await super.find(basicFilterDto, solidRequestContext);
+    result?.records?.forEach(withoutLargeTexts);
+    return result;
+  }
+
+  override async findOne(id: number, query: any = {}, solidRequestContext: any = {}) {
+    return withoutLargeTexts(await super.findOne(id, query, solidRequestContext));
   }
 
   override async create(createDto: any, files: Express.Multer.File[] = [], solidRequestContext: any = {}): Promise<T> {

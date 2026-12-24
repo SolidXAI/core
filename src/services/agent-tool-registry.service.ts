@@ -224,7 +224,7 @@ export class AgentToolRegistryService extends AgentConfigCatalogService<AgentToo
     isUpdate = false,
   ): Promise<AgentToolRegistry> {
     const updateDto = this.withTrimmedSource(dtoAsSent);
-    const existing = await this.repo.findOne({ where: { id } });
+    const existing = await this.repo.findOne({ where: { id }, relations: { toolGroup: true } });
     const changed = existing && ['sourceCode', 'name', 'type', 'description'].some(
       (key) => updateDto[key] !== undefined && updateDto[key] !== existing[key],
     );
@@ -233,6 +233,9 @@ export class AgentToolRegistryService extends AgentConfigCatalogService<AgentToo
       const checkedChecksum = createHash('sha256').update(existing.sourceCode ?? '', 'utf8').digest('hex');
       if (updateDto.checksum !== checkedChecksum) {
         throw new ConflictException('Tool source changed after checks. Run configuration and initialization again.');
+      }
+      if (existing.toolGroup?.configured === false) {
+        throw new BadRequestException(`Configure the tool group "${existing.toolGroup.title}" before publishing this tool.`);
       }
     }
     const dto = changed ? { ...updateDto, status: 'inactive', lastLoadError: null } : updateDto;
