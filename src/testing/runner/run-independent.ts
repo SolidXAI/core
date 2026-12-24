@@ -336,6 +336,9 @@ export async function runIndependent(opts: RunnerOptions): Promise<void> {
     const resources: Record<string, unknown> = {};
     for (const name of setup.exports ?? []) if (store.has(name)) resources[name] = store.get(name);
     if (kind === "setup" && usesUi) {
+      // A setup that ends on a click (Sign In) returns while the login request is still in flight: its session cookie
+      // arrives with the response, so the state saved now would be signed out and every consumer's ready check fail.
+      await ui.settle();
       // While the setup's tab is still on the app's origin: pages on about:blank are not captured.
       const state: SetupState = {
         storageState: await ui.storageState(),

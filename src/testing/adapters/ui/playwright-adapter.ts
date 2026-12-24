@@ -21,6 +21,12 @@ const MAX_CONSOLE_ENTRIES = 500;
 const MAX_NETWORK_ENTRIES = 500;
 const MAX_NETWORK_BODY_CHARS = 16_000;
 const STATIC_EXT_RE = /\.(?:css|js|mjs|cjs|map|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|eot|otf|mp4|webm|mp3|wav|pdf|zip)$/i;
+/** {@link PlaywrightAdapter.settle} waits at most this long for the app's requests to finish... */
+const SETTLE_TIMEOUT_MS = 5_000;
+/** ...and for this long with none in flight, so a request that a finished one starts (the redirect after a login) counts. */
+const SETTLE_QUIET_MS = 500;
+/** Requests that stay open for as long as the page does: they never finish, so a settle does not wait for them. */
+const STREAMING_RESOURCE_TYPES = new Set(["eventsource", "websocket"]);
 
 export interface ConsoleLogEntry {
   type: string;
@@ -87,6 +93,9 @@ export class PlaywrightAdapter {
   private runVideos: FailureArtifact[] = [];
   private runVideoTimeline?: RunVideoTimeline;
   private readonly requestStartedAt = new Map<Request, number>();
+  /** Requests of the current context still in flight, and when one last started or ended (see {@link settle}). */
+  private readonly inFlight = new Set<Request>();
+  private lastNetworkActivityAt = 0;
 
   /** The filmed page being streamed to viewers, and the CDP session streaming it (only while someone watches). */
   private livePage?: Page;
@@ -121,6 +130,7 @@ export class PlaywrightAdapter {
     adapter.browser = adapter.context.browser() ?? undefined;
     adapter.page = page;
     adapter.attachCaptureListeners(page);
+    adapter.trackRequests(adapter.context);
     return adapter;
   }
 
@@ -191,6 +201,7 @@ export class PlaywrightAdapter {
     });
     this.context.setDefaultTimeout(this.defaultTimeoutMs);
     this.context.setDefaultNavigationTimeout(this.navigationTimeoutMs);
+    this.trackRequests(this.context);
     this.recording = !!(this.videoDir && record);
     this.page = await this.context.newPage();
     this.contextPage = this.page;
@@ -285,6 +296,41 @@ export class PlaywrightAdapter {
       this.page = undefined;
       this.contextPage = undefined;
       this.recording = false;
+      this.inFlight.clear();
+    }
+  }
+
+  private trackRequests(context: BrowserContext): void {
+    context.on("request", (req: Request) => {
+      if (STREAMING_RESOURCE_TYPES.has(req.resourceType())) return;
+      this.inFlight.add(req);
+      this.lastNetworkActivityAt = Date.now();
+    });
+    const done = (req: Request) => {
+      if (this.inFlight.delete(req)) this.lastNetworkActivityAt = Date.now();
+    };
+    context.on("requestfinished", done);
+    context.on("requestfailed", done);
+  }
+
+  /**
+   * Waits until the app's requests have finished: none in flight for a short quiet time (counted from this call too,
+   * so a request the page starts a moment after the last step is still seen), then the page's DOM is loaded. Bounded
+   * by a timeout, never throws. For saving a setup's session: a setup that ends on a click (Sign In) returns while the
+   * login request is still in flight, and its session cookie arrives only with the response.
+   */
+  async settle(opts?: { timeoutMs?: number; quietMs?: number }): Promise<void> {
+    const startedAt = Date.now();
+    const deadline = startedAt + (opts?.timeoutMs ?? SETTLE_TIMEOUT_MS);
+    const quietMs = opts?.quietMs ?? SETTLE_QUIET_MS;
+    while (Date.now() < deadline) {
+      if (this.inFlight.size === 0 && Date.now() - Math.max(startedAt, this.lastNetworkActivityAt) >= quietMs) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const page = this.page;
+    const left = deadline - Date.now();
+    if (page && !page.isClosed() && left > 0) {
+      await page.waitForLoadState("domcontentloaded", { timeout: left }).catch(() => {});
     }
   }
 
