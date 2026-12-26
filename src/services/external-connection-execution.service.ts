@@ -1,0 +1,117 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource, In } from 'typeorm';
+import { randomUUID } from 'crypto';
+import { ExternalConnection } from '../entities/external-connection.entity';
+import { ExternalConnectionProvider } from '../entities/external-connection-provider.entity';
+import { ExternalConnectionActivity } from '../entities/external-connection-activity.entity';
+import { ExternalConnectionService } from './external-connection.service';
+import { RequestContextService } from './request-context.service';
+import { connectionAllowed, currentExternalActor, hasCapability, providerAllowed, resourceSlugs } from '../helpers/external-connection-permissions';
+import { ExternalAvailableConnectionsResponse, ExternalExecutionRequest, ExternalExecutionResponse, ExternalExecutionErrorCode } from '../adapters/external-execution/contracts';
+import { executionAdapter, validateExecutionInput } from '../adapters/external-execution/policy';
+
+const executePermission = 'ExternalConnectionExecutionController.execute';
+const safeCodes = ['CONNECTION_NOT_READY','REAUTHORIZATION_REQUIRED','INSUFFICIENT_SCOPE','DESTINATION_NOT_ALLOWED','OPERATION_NOT_ALLOWED','PROVIDER_DISABLED','PROVIDER_ERROR','PERMISSION_DENIED'];
+@Injectable()
+export class ExternalConnectionExecutionService {
+    constructor(@InjectDataSource('default') private readonly db: DataSource,
+        private readonly connections: ExternalConnectionService, private readonly ctx: RequestContextService) {}
+    private readonly active = new Map<number,number>();
+    private readonly rate = new Map<number,{count:number,until:number}>();
+    private async actor() {
+        const caller = this.ctx.getActiveUser();
+        if (!caller) throw new UnauthorizedException();
+        return currentExternalActor(this.db.manager, caller.sub);
+    }
+    async availableConnections(limit = 25, offset = 0): Promise<ExternalAvailableConnectionsResponse> {
+        const user = await this.actor();
+        if (!user.permissions.includes('ExternalConnectionExecutionController.availableConnections')) throw new ForbiddenException();
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new BadRequestException('Invalid pagination');
+        const slugs = resourceSlugs(user,'connection',['consume:read','consume:write']);
+        const providers = resourceSlugs(user,'provider',['use']);
+        const allowedProviders = await this.db.getRepository(ExternalConnectionProvider).find({where:{isActive:true,...(providers === null ? {} : {slug:In(providers)})},select:{id:true}});
+        const providerId = In(allowedProviders.map(p=>p.id));
+        const where = [
+            ...(hasCapability(user,'personal:consume:read') || hasCapability(user,'personal:consume:write') ? [{ownershipType:'personal' as const,userId:user.sub,providerId}] : []),
+            {ownershipType:'shared' as const,providerId,...(slugs === null ? {} : {slug:In(slugs)})},
+        ];
+        const [rows,totalRecords] = await this.db.getRepository(ExternalConnection).findAndCount({where,relations:['provider'],order:{id:'ASC'},take:limit,skip:offset});
+        return {records:rows.map(c=>({id:c.id,slug:c.slug,name:c.name,providerSlug:c.provider.slug,providerCode:c.provider.code,status:c.status,ownershipType:c.ownershipType,
+            canRead:connectionAllowed(user,c,'consume:read'),canWrite:connectionAllowed(user,c,'consume:write')})),meta:{totalRecords,limit,offset}};
+    }
+    async execute<T = unknown>(request: ExternalExecutionRequest, source: 'api'|'backend' = 'backend'): Promise<ExternalExecutionResponse<T>> {
+        validateExecutionInput(request);
+        const user = await this.actor();
+        if (!user.permissions.includes(executePermission)) throw new ForbiddenException();
+        const repo = this.db.getRepository(ExternalConnectionActivity);
+        const c = await this.db.getRepository(ExternalConnection).findOne({where:{id:request.connectionId},relations:['provider']});
+        // For unknown/unavailable connections don't reveal existence, even in per-connection audit.
+        const visible = c && (connectionAllowed(user,c,'consume:read') || connectionAllowed(user,c,'consume:write'));
+        const startedAt = new Date();
+        const entry = repo.create({executionId:randomUUID(),connectionId:visible?c.id:null,providerId:visible?c.providerId:null,
+            connectionSlug:visible?c.slug:null,providerSlug:visible?c.provider.slug:null,actorUserId:user.sub,apiKeyId:this.ctx.getActiveUser()?.apiKeyId??this.ctx.getActiveUser()?.portalApiKeyId??null,
+            source,correlationId:request.correlationId??null,eventType:'execute',status:'started',startedAt,tokenRefreshed:false,retryCount:0,
+            api:null,operation:null,httpMethod:null,requestPath:null});
+        await repo.save(entry);
+        const base = {executionId:entry.executionId,connectionId:request.connectionId,providerCode:visible?c.provider.code:'',api:request.api};
+        const finish = async (result: Omit<ExternalExecutionResponse<T>, 'executionId'|'connectionId'|'providerCode'|'api'|'durationMs'>, status: string) => {
+            entry.status=status; entry.completedAt=new Date();entry.durationMs=entry.completedAt.getTime()-startedAt.getTime();
+            entry.httpStatus=result.status;entry.errorCode=result.error?.code??null;entry.errorMessage=result.error?.message??null;
+            await repo.save(entry);
+            return {...base,...result,durationMs:entry.durationMs};
+        };
+        const failure = (code: ExternalExecutionErrorCode, status: number|null, retryable=false, retryAfterMs?:number) => ({
+            ok:false as const,status, headers:{},error:{code,message:code.replace(/_/g,' ').toLowerCase(),retryable,...(retryAfterMs===undefined?{}:{retryAfterMs})}
+        });
+        let acquired=false;
+        let dispatched=false, access:'read'|'write'|undefined;
+        try {
+            if (!visible) throw new NotFoundException('Connection not found');
+            if (!providerAllowed(user,c.provider,'use')) throw new ForbiddenException('PERMISSION_DENIED');
+            if (!c.provider.isActive) throw new ForbiddenException('PROVIDER_DISABLED');
+            const adapter=executionAdapter(c.provider.code), resolved=adapter.resolve(request);
+            access=resolved.operation.access;
+            if (!connectionAllowed(user,c,'consume:'+access as 'consume:read'|'consume:write')) throw new ForbiddenException('PERMISSION_DENIED');
+            if (!adapter.allowsScopes(resolved.operation,c.grantedScopes)) throw new ForbiddenException('INSUFFICIENT_SCOPE');
+            Object.assign(entry,{api:request.api,operation:resolved.operation.name,httpMethod:request.method,requestPath:resolved.operation.template,requestSizeBytes:Buffer.byteLength(resolved.body??'')});
+            await repo.save(entry);
+            const now=Date.now();
+            for (const [key,record] of this.rate) if(record.until<=now)this.rate.delete(key);
+            const rate=this.rate.get(user.sub)??{count:0,until:now+60000};
+            if(rate.count>=60 || (this.active.get(c.id)??0)>=4) return finish(failure('RATE_LIMIT_EXCEEDED',null,true,Math.max(1000,rate.until-now)),'denied');
+            rate.count++;this.rate.set(user.sub,rate);this.active.set(c.id,(this.active.get(c.id)??0)+1);acquired=true;
+            dispatched=true;
+            let response=await this.connections.executeWithCredential(request,user.sub,entry.executionId);
+            entry.tokenRefreshed=response.refreshed;
+            if (response.status===401 && access==='read' && !response.refreshed) {
+                entry.retryCount=1;
+                response=await this.connections.executeWithCredential(request,user.sub,entry.executionId,true);
+                entry.tokenRefreshed=response.refreshed;
+            }
+            entry.responseSizeBytes=Buffer.byteLength(response.data??'');
+            let data:any=null;
+            if (response.status>=200 && response.status<300) {
+                if (response.data) {try {data=JSON.parse(response.data);} catch {return finish(failure('PROVIDER_ERROR',response.status),'failed');}}
+                if (!adapter.isApplicationError(data)) return finish({ok:true,status:response.status,headers:{},data},'success');
+            }
+            const retry=typeof response.retryAfter==='string' && /^\d+$/.test(response.retryAfter) ? Math.min(86400000,Number(response.retryAfter)*1000):undefined;
+            const code=response.status===401?'REAUTHORIZATION_REQUIRED':response.status===429?'RATE_LIMIT_EXCEEDED':response.status===403?'INSUFFICIENT_SCOPE':'PROVIDER_ERROR';
+            return finish(failure(code,response.status,access==='read'&&response.status===429,retry),'failed');
+        } catch (e) {
+            const message=e instanceof Error?e.message:'';
+            if (e instanceof NotFoundException || e instanceof ForbiddenException || e instanceof BadRequestException || e instanceof UnauthorizedException) {
+                const code=e instanceof NotFoundException?'CONNECTION_NOT_FOUND':safeCodes.includes(message)?message:'PERMISSION_DENIED';
+                await finish(failure(code as ExternalExecutionErrorCode,null),'denied');
+                throw e;
+            }
+            const timeout=['ECONNABORTED','ETIMEDOUT','ERR_CANCELED'].includes(e?.code);
+            const oversized=typeof message==='string' && message.includes('maxContentLength');
+            const code:ExternalExecutionErrorCode=safeCodes.includes(message)?message as ExternalExecutionErrorCode:
+                dispatched&&access==='write'?'EXECUTION_OUTCOME_UNKNOWN':timeout?'REQUEST_TIMEOUT':oversized?'RESPONSE_TOO_LARGE':'PROVIDER_ERROR';
+            return finish(failure(code,null,access==='read'&&timeout),code==='EXECUTION_OUTCOME_UNKNOWN'?'outcome_unknown':timeout?'timeout':'failed');
+        } finally {
+            if(acquired){const count=(this.active.get(c.id)??1)-1;if(count)this.active.set(c.id,count);else this.active.delete(c.id);}
+        }
+    }
+}

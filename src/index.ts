@@ -636,3 +636,18 @@ export { registerRunFrameSink, releaseRunFrameSink, getRunFrameSink } from './te
 export type { RunLiveFrame, RunFrameSink } from './testing/runner/run-live-frames';
 
 export { EncryptUserApiKeys1797465600000 } from './migrations/1797465600000-encrypt-user-api-keys';
+
+export * from './entities/external-connection-provider.entity';
+export * from './entities/external-connection.entity';
+export * from './services/external-connection.service';
+export * from './migrations/1798329600000-create-external-connections';
+export * from './dtos/external-connection.dto';
+export * from './entities/external-connection-credential.entity';
+export * from './entities/external-connection-state.entity';export * from './migrations/1798329600001-optional-external-credentials';
+export * from './adapters/external-authentication/interfaces';
+
+export * from "./adapters/external-execution/contracts";
+export * from "./adapters/external-execution/client";
+export * from "./services/external-connection-execution.service";
+export * from "./entities/external-connection-activity.entity";
+export * from './migrations/1798329600002-external-connection-execution';

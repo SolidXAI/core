@@ -46,6 +46,12 @@ import { MediaStorageProviderMetadataService } from './media-storage-provider-me
 import { SolidIntrospectService } from './solid-introspect.service';
 import { SolidTsMorphService } from './solid-ts-morph.service';
 
+/** These core entities have hand-written, security-sensitive persistence and API contracts. */
+export function isManagedExternalConnectionModel(model: Pick<ModelMetadata, 'singularName' | 'module'>): boolean {
+  return model?.module?.name === 'solid-core' &&
+    ['externalConnectionProvider', 'externalConnection', 'externalConnectionCredential', 'externalConnectionActivity'].includes(model.singularName);
+}
+
 @Injectable()
 export class ModelMetadataService {
   private logger = new Logger('ModelMetadataService');
@@ -1242,6 +1248,7 @@ export class ModelMetadataService {
 
     // Generate the code for the passed model
     const { model, removeFieldCodeOuput, refreshModelCodeOutput } = await this.generateCode(options);
+    if (isManagedExternalConnectionModel(model)) return refreshModelCodeOutput;
     affectedModelIds.push(model.id);
     refreshModelCodeOutputLines.push(refreshModelCodeOutput);
     removeFieldCodeOutputLines.push(removeFieldCodeOuput);
@@ -1287,6 +1294,7 @@ export class ModelMetadataService {
           },
           relations: ["fields", "module"]
         });
+        if (isManagedExternalConnectionModel(model)) return;
         await this.populateVAMConfigInDb(model);
         await this.populateVAMConfigInFile(model);
       });
@@ -1717,6 +1725,8 @@ export class ModelMetadataService {
       ? await this.findOne(options.modelId, query)
       : await this.findOneByUserKey(options.modelUserKey, query.populate);
 
+    if (isManagedExternalConnectionModel(model)) return { model, removeFieldCodeOuput: "", refreshModelCodeOutput: "External connection models are maintained by SolidX Core; skipped code generation." };
+
     options.fieldIdsForRemoval = model.fields
       .filter(field => field.isMarkedForRemoval)
       .map(field => field.id);
@@ -1739,6 +1749,8 @@ export class ModelMetadataService {
       populate: ["module", "fields"]
     };
     const model = options.modelId ? await this.findOne(options.modelId, query) : await this.findOneByUserKey(options.modelUserKey, query.populate);
+
+    if (isManagedExternalConnectionModel(model)) return "External connection models are maintained by SolidX Core; skipped field removal.";
 
     //Filter out the fields by id
     const fieldsForRemoval = model.fields.filter((field) => options.fieldIdsForRemoval.includes(+field.id));
@@ -1788,6 +1800,8 @@ export class ModelMetadataService {
       populate: ["module", "fields", "parentModel", "parentModel.module"]
     };
     const model = options.modelId ? await this.findOne(options.modelId, query) : await this.findOneByUserKey(options.modelUserKey, query.populate);
+
+    if (isManagedExternalConnectionModel(model)) return "External connection models are maintained by SolidX Core; skipped code generation.";
 
     //Execute the schematic command to refresh the model
     const refreshOuput = await this.executeRefreshModelCommand(model, options.dryRun);

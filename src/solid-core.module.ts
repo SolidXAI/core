@@ -589,10 +589,31 @@ import { AgentToolCategoryService } from "./services/agent-tool-category.service
 import { AgentToolGroupService } from "./services/agent-tool-group.service";
 import { AgentToolRegistryService } from "./services/agent-tool-registry.service";
 
+import { ExternalConnectionAccessGuard } from './guards/external-connection-access.guard';
+import { ExternalConnectionActivity } from './entities/external-connection-activity.entity';
+import { ExternalConnectionExecutionService } from './services/external-connection-execution.service';
+import { ExternalConnectionActivityService } from './services/external-connection-activity.service';
+import { ExternalConnectionExecutionController } from './controllers/external-connection-execution.controller';
+import { ExternalConnectionActivityController } from './controllers/external-connection-activity.controller';
+import { ExternalConnectionProvider } from './entities/external-connection-provider.entity';
+import { ExternalConnection } from './entities/external-connection.entity';
+import { ExternalConnectionCredential } from './entities/external-connection-credential.entity';
+import { ExternalConnectionState } from './entities/external-connection-state.entity';
+import { ExternalConnectionController } from './controllers/external-connection.controller';
+import { ExternalConnectionProviderController } from './controllers/external-connection-provider.controller';
+import { ExternalConnectionService } from './services/external-connection.service';
+import { OAuth2AuthenticationAdapter } from './adapters/external-authentication/oauth2-authentication.adapter';
+import { ExternalAuthenticationAdapterFactory } from './factories/external-authentication-adapter.factory';
+
 @Global()
 @Module({
   imports: [
     TypeOrmModule.forFeature([
+      ExternalConnectionActivity,
+      ExternalConnectionProvider,
+      ExternalConnection,
+      ExternalConnectionCredential,
+      ExternalConnectionState,
       ActionMetadata,
       ChatterMessage,
       ChatterMessageDetails,
@@ -692,6 +713,10 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     TypeOrmModule.forFeature([DashboardUserLayout]),
   ],
   controllers: [
+    ExternalConnectionExecutionController,
+    ExternalConnectionActivityController,
+    ExternalConnectionProviderController,
+    ExternalConnectionController,
     MediaMigrationController,
     ActionMetadataController,
     AuthenticationController,
@@ -781,6 +806,12 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     AgentConfigVersionController
   ],
   providers: [
+    ExternalConnectionAccessGuard,
+    ExternalConnectionExecutionService,
+    ExternalConnectionActivityService,
+    ExternalConnectionService,
+    OAuth2AuthenticationAdapter,
+    ExternalAuthenticationAdapterFactory,
     {
       provide: APP_INTERCEPTOR,
       useClass: LoggingInterceptor,
@@ -1208,6 +1239,9 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     AgentConfigVersionRepository
   ],
   exports: [
+    ExternalConnectionExecutionService,
+    ExternalConnectionActivityService,
+    ExternalConnectionService,
     // Exported for DI, not merely re-exported from index.ts: a consuming
     // project composing its own logout has to be able to inject this.
     AccessTokenDenylistService,

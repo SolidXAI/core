@@ -3360,7 +3360,9 @@ export class ModuleMetadataSeederService {
         const repo = this.dataSource.getRepository(PermissionMetadata);
         const idsToDeleteQuery = repo
             .createQueryBuilder('perm')
-            .select('perm.id', 'id');
+            .select('perm.id', 'id')
+            // Resource-specific external connection permissions are durable user keys, not controller metadata.
+            .andWhere('perm.name NOT LIKE :externalPrefix', { externalPrefix: 'external-connection:%' });
 
         if (uniqueNames.length > 0) {
             idsToDeleteQuery.andWhere('perm.name NOT IN (:...names)', { names: uniqueNames });
