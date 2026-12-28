@@ -38,11 +38,11 @@ export abstract class DatabaseSubscriber<T> implements OnModuleInit, QueueSubscr
 
     abstract options(): QueuesModuleOptions;
 
-    private async processNext(queueName: string) {
+    private async processNext(queueName: string): Promise<boolean> {
         // this.logger.debug(`#### DatabaseSubscriber processing next message from queue: ${queueName}`);
         const job = await this.mqMessageService.lockNextPendingMessage(queueName);
         if (!job) {
-            return;
+            return false;
         }
 
         const messageContentString = job.input.toString();
@@ -81,6 +81,7 @@ export abstract class DatabaseSubscriber<T> implements OnModuleInit, QueueSubscr
             }
         }
         // this.logger.debug(`#### DatabaseSubscriber finished processing message from queue: ${queueName}`);
+        return true;
     }
 
     async onModuleInit(): Promise<void> {
