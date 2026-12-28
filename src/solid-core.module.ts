@@ -412,6 +412,7 @@ import { SecurityRuleSubscriber } from './subscribers/security-rule.subscriber';
 import { ViewMetadataSubsciber } from './subscribers/view-metadata.subscriber';
 import { AgentRegistrySubscriber } from './subscribers/agent-registry.subscriber';
 import { AgentToolRegistrySubscriber } from './subscribers/agent-tool-registry.subscriber';
+import { AgentToolGroupSubscriber } from './subscribers/agent-tool-group.subscriber';
 import { AgentSkillRegistrySubscriber } from './subscribers/agent-skill-registry.subscriber';
 import { AgentHubTagSubscriber } from './subscribers/agent-hub-tag.subscriber';
 import { AgentSkillSubscriber } from './subscribers/agent-skill.subscriber';
@@ -1059,6 +1060,7 @@ import { ExternalAuthenticationAdapterFactory } from './factories/external-authe
     ViewMetadataSubsciber,
     AgentRegistrySubscriber,
     AgentToolRegistrySubscriber,
+    AgentToolGroupSubscriber,
     AgentSkillRegistrySubscriber,
     AgentHubTagSubscriber,
     AgentSkillSubscriber,

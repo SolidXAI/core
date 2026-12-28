@@ -8,18 +8,20 @@ import { AgentToolRegistry } from 'src/entities/agent-tool-registry.entity';
 import { ModuleMetadataHelperService } from 'src/helpers/module-metadata-helper.service';
 import { AgentTool } from 'src/entities/agent-tool.entity';
 import { AgentRegistrySubscriber } from './agent-registry.subscriber';
+import { AgentToolGroupSubscriber } from './agent-tool-group.subscriber';
 import { withMetadataFileLock } from './agenthub-metadata-sync.util';
 
 @Injectable()
 export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<AgentToolRegistry> {
     private readonly logger = new Logger(AgentToolRegistrySubscriber.name);
-    private readonly previousTools = new Map<number, { name: string; moduleName?: string }>();
-    private readonly deletedTools = new Map<number, { name: string; moduleName?: string; agentIds: number[] }>();
+    private readonly previousTools = new Map<number, { name: string; moduleName?: string; groupId?: number }>();
+    private readonly deletedTools = new Map<number, { name: string; moduleName?: string; groupId?: number; agentIds: number[] }>();
 
     constructor(
         @InjectDataSource() private readonly dataSource: DataSource,
         private readonly moduleMetadataHelperService: ModuleMetadataHelperService,
         private readonly agentRegistrySubscriber: AgentRegistrySubscriber,
+        private readonly agentToolGroupSubscriber: AgentToolGroupSubscriber,
     ) {
         this.dataSource.subscribers.push(this);
     }
@@ -35,7 +37,9 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
         }
 
         const tool = await this.getTool(event.manager, event.entity?.id);
-        if (tool && !tool.deletedAt) await this.writeTool(tool);
+        if (!tool || tool.deletedAt) return;
+        await this.writeTool(tool);
+        if (tool.toolGroup) await this.agentToolGroupSubscriber.writeGroupToMetadata(tool.toolGroup.id, event.manager);
     }
 
     async beforeUpdate(event: UpdateEvent<AgentToolRegistry>): Promise<void> {
@@ -48,10 +52,10 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
         if (!id) return;
         const tool = await event.manager.getRepository(AgentToolRegistry).findOne({
             where: { id },
-            relations: { module: true },
+            relations: { module: true, toolGroup: true },
             withDeleted: true,
         });
-        if (tool) this.previousTools.set(id, { name: tool.name, moduleName: tool.module?.name });
+        if (tool) this.previousTools.set(id, { name: tool.name, moduleName: tool.module?.name, groupId: tool.toolGroup?.id });
     }
 
     async afterUpdate(event: UpdateEvent<AgentToolRegistry>): Promise<void> {
@@ -75,6 +79,13 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
 
         if (previous && (previous.name !== tool.name || previous.moduleName !== tool.module?.name)) {
             await this.removeTool(previous.moduleName, previous.name);
+        }
+
+        // --- Group update: rewrite the tool list of the group it is in, and of the one it left ---
+        if (previous && (previous.name !== tool.name || previous.moduleName !== tool.module?.name || previous.groupId !== tool.toolGroup?.id)) {
+            for (const groupId of new Set([previous.groupId, tool.toolGroup?.id])) {
+                if (groupId) await this.agentToolGroupSubscriber.writeGroupToMetadata(groupId, event.manager);
+            }
         }
     }
 
@@ -118,7 +129,7 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
         if (!id) return null;
         return manager.getRepository(AgentToolRegistry).findOne({
             where: { id },
-            relations: { module: true, tags: true },
+            relations: { module: true, tags: true, toolGroup: true },
             withDeleted: true,
         });
     }
@@ -127,7 +138,7 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
         if (!id) return;
         const tool = await manager.getRepository(AgentToolRegistry).findOne({
             where: { id },
-            relations: { module: true },
+            relations: { module: true, toolGroup: true },
         });
         if (!tool) return;
 
@@ -139,6 +150,7 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
         this.deletedTools.set(id, {
             name: tool.name,
             moduleName: tool.module?.name,
+            groupId: tool.toolGroup?.id,
             agentIds: links.map((link) => link.agentRegistry.id),
         });
     }
@@ -151,6 +163,9 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
 
         // --- Tool update: remove the tool entry ---
         await this.removeTool(tool.moduleName, tool.name);
+
+        // --- Group update: rewrite the tool list of its group ---
+        if (tool.groupId) await this.agentToolGroupSubscriber.writeGroupToMetadata(tool.groupId, manager);
 
         // --- Agent update: rewrite the tool list of every agent that used it (one at a time) ---
         for (const agentId of tool.agentIds) {

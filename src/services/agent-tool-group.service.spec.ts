@@ -1,5 +1,6 @@
 import { AgentToolGroupService, markToolGroupsNotConfigured } from './agent-tool-group.service';
 import { asksForTheSame, hasRequiredValues, secretKeysOf, keepFittingValues } from '../helpers/agent-tool-group-configuration';
+import { AgentTool } from '../entities/agent-tool.entity';
 import { CRUDService } from './crud.service';
 
 const schema = [
@@ -18,7 +19,7 @@ describe('AgentToolGroupService.update', () => {
 
     async function sentValues(updateDto: any, saved: any = { configurationSchema: JSON.stringify(schema), configurationValues: JSON.stringify(values) }) {
         const service: AgentToolGroupService = Object.create(AgentToolGroupService.prototype);
-        Object.assign(service, { repo: { findOne: jest.fn(async () => saved) } });
+        Object.assign(service, { repo: { findOne: jest.fn(async () => saved) }, entityManager: { getRepository: () => ({ find: async () => [] }) } });
         await service.update(5, updateDto, [], true);
         const sent = superUpdate.mock.calls[0][1].configurationValues;
         return typeof sent === 'string' ? JSON.parse(sent) : sent;
@@ -72,7 +73,7 @@ describe('AgentToolGroupService configured flag', () => {
     function serviceWith(activeSecrets: string[] = ['SLACK']) {
         const service: AgentToolGroupService = Object.create(AgentToolGroupService.prototype);
         const secrets = { find: async () => activeSecrets.map((key) => ({ key })) };
-        Object.assign(service, { repo: { findOne: async () => saved }, entityManager: { getRepository: () => secrets } });
+        Object.assign(service, { repo: { findOne: async () => saved }, entityManager: { getRepository: (entity: any) => entity === AgentTool ? { find: async () => [] } : secrets } });
         return service;
     }
     const update = async (dto: any, secrets?: string[]): Promise<any> => serviceWith(secrets).update(5, dto, [], true);
@@ -127,56 +128,6 @@ describe('AgentToolGroupService configured flag', () => {
     });
 });
 
-describe('AgentToolGroupService.find', () => {
-    const required = [{ name: 'token', type: 'secret', required: true }];
-    const groups = [
-        { id: 1, name: 'jira', title: 'Jira', configurationSchema: JSON.stringify(required), configured: true, categories: [{ id: 7 }, { id: 8 }], tools: [{ name: 'search_issues', type: 'custom' }] },
-        { id: 2, name: 'browser', title: 'Browser', configured: true, categories: [{ id: 8 }], tools: [{ name: 'browser_open', type: 'solidx' }] },
-        { id: 3, name: 'mixed', title: 'Mixed', configurationSchema: required, configured: false, categories: [], tools: [{ name: 'a', type: 'solidx' }, { name: 'b', description: 'Sends MAIL', type: 'custom' }] },
-        { id: 4, name: 'empty', title: 'Empty', categories: [], tools: [] },
-    ];
-    let superFind: jest.SpyInstance;
-    let loads: number;
-    beforeEach(() => {
-        loads = 0;
-        superFind = jest.spyOn(CRUDService.prototype, 'find').mockImplementation(async (dto: any) => ({ meta: { totalRecords: 9 }, records: [], dto }));
-    });
-    afterEach(() => superFind.mockRestore());
-
-    async function find(query: any) {
-        const service: AgentToolGroupService = Object.create(AgentToolGroupService.prototype);
-        const qb: any = { getMany: async () => { loads += 1; return groups; } };
-        for (const method of ['leftJoin', 'select', 'addSelect']) qb[method] = () => qb;
-        Object.assign(service, { repo: { createSecurityRuleAwareQueryBuilder: async () => qb } });
-        return service.find(query);
-    }
-    const idsFor = async (query: any) => (await find(query)).dto.filters.id.$in;
-
-    it('leaves a normal query as it is', async () => {
-        const filters = { name: { $eq: 'jira' } };
-        expect((await find({ limit: 10, filters })).dto).toEqual({ limit: 10, filters });
-        expect(loads).toBe(0);
-    });
-
-    it.each([
-        [{ search: ' JIRA ' }, [1]], [{ search: 'browser_open' }, [2]], [{ search: 'mail' }, [3]], [{ search: 'nothing' }, [0]],
-        [{ source: 'curated' }, [2]], [{ source: 'team' }, [1, 3, 4]], [{ source: 'has-team-tool' }, [1, 3]],
-        [{ category: '8' }, [1, 2]], [{ setup: 'configured' }, [1]], [{ category: '8', source: 'team' }, [1]],
-    ])('finds the groups for %j', async (query, ids) => {
-        expect(await idsFor(query)).toEqual(ids);
-    });
-
-    it('keeps paging and other filters', async () => {
-        const { dto } = await find({ offset: 12, limit: 12, filters: { name: { $eq: 'x' } }, search: 'jira' });
-        expect(dto).toEqual({ offset: 12, limit: 12, filters: { $and: [{ name: { $eq: 'x' } }, { id: { $in: [1] } }] } });
-    });
-
-    it('counts all groups, whatever the filters are', async () => {
-        const { meta } = await find({ search: 'jira', hubCounts: 'true' });
-        expect(meta).toEqual({ totalRecords: 9, hubCounts: { all: 4, categories: { 7: 1, 8: 2 }, hasTeamTool: 2, configured: 1 } });
-    });
-});
-
 describe('keepFittingValues', () => {
     it('drops the old value when the schema now fixes it', () => {
         const open = { name: 'version', type: 'shortText' };
@@ -224,14 +175,35 @@ describe('AgentToolGroupService tool code', () => {
         expect(await service.find({ limit: 10 })).toEqual({ meta: { totalRecords: 2 }, records: [summary, { id: 10, name: 'empty' }] });
     });
 
-    it('is left out of a filtered list with the hub counts', async () => {
-        jest.spyOn(CRUDService.prototype, 'find').mockResolvedValue({ meta: {}, records: [group()] });
-        jest.spyOn(service as any, 'loadForHub').mockResolvedValue([{ ...group(), categories: [] }]);
-        expect((await service.find({ search: 'jira', hubCounts: 'true' })).records).toEqual([summary]);
-    });
-
     it('is left out of a single group', async () => {
         jest.spyOn(CRUDService.prototype, 'findOne').mockResolvedValue(group() as any);
         expect(await service.findOne(9)).toEqual(summary);
+    });
+});
+
+describe('AgentToolGroupService links the secrets of saved settings', () => {
+    const group = { id: 5, configurationSchema: schema, configurationValues: values };
+    const linkGroupSecrets = jest.fn(async (_agentId: number, _group: any) => ['ACME_TOKEN']);
+    const findLinks = jest.fn(async (_options: any) => [{ agentRegistry: { id: 7 } }, { agentRegistry: { id: 7 } }, { agentRegistry: { id: 8 } }]);
+    const service: AgentToolGroupService = Object.create(AgentToolGroupService.prototype);
+    Object.assign(service, {
+        repo: { findOne: async () => group }, agentSecretService: { linkGroupSecrets },
+        entityManager: { getRepository: (entity: any) => entity === AgentTool ? { find: findLinks } : { find: async () => [{ key: 'ACME_TOKEN' }] } },
+    });
+    beforeEach(() => {
+        jest.spyOn(CRUDService.prototype, 'update').mockResolvedValue({ id: 5 } as any);
+        linkGroupSecrets.mockClear();
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('to every agent that has one of its tools, once per agent', async () => {
+        await service.update(5, { configurationValues: JSON.stringify(values) }, [], true);
+        expect(findLinks.mock.calls[0][0].where).toEqual({ agentToolRegistry: { toolGroup: { id: 5 } } });
+        expect(linkGroupSecrets.mock.calls).toEqual([[7, group], [8, group]]);
+    });
+
+    it('but not when something else about the group is saved', async () => {
+        await service.update(5, { title: 'Acme' }, [], true);
+        expect(linkGroupSecrets).not.toHaveBeenCalled();
     });
 });

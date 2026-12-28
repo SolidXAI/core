@@ -22,6 +22,10 @@ export class AgentSkillRegistry extends CommonEntity {
     @Column({ type: "text" })
     body: string;
 
+    /** Agent chat session in which SolidX Native drafted this skill; lets the UI reopen that chat. */
+    @Column({ type: "varchar", nullable: true })
+    proposalSessionId: string | null;
+
     @Index()
     @ManyToOne(() => ModuleMetadata, { onDelete: "RESTRICT", nullable: false })
     @JoinColumn({ name: 'module_id', referencedColumnName: 'id' })

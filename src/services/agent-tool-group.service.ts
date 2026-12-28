@@ -2,16 +2,14 @@ import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { EntityManager, In, IsNull } from 'typeorm';
+import { AgentTool } from '../entities/agent-tool.entity';
 import { AgentToolGroup } from '../entities/agent-tool-group.entity';
 import { Secret } from '../entities/secret.entity';
-import { asksForTheSame, hasRequiredValues, hasSettings, keepFittingValues, parseConfiguration, secretKeysOf } from '../helpers/agent-tool-group-configuration';
+import { afterSchemaChange, hasRequiredValues, secretKeysOf } from '../helpers/agent-tool-group-configuration';
 import { AgentToolGroupRepository } from '../repository/agent-tool-group.repository';
+import { AgentToolGroupSubscriber } from '../subscribers/agent-tool-group.subscriber';
+import { AgentSecretService } from './agent-secret.service';
 import { CRUDService } from './crud.service';
-
-/** Filters of the tool hub that the generic `filters` cannot express. */
-type HubFilters = { search?: string; source?: string; category?: string; setup?: string };
-
-const BUILT_IN_TOOL_TYPE = 'solidx';
 
 /** Groups whose saved values use one of these secrets need to be set up again: the secret is gone, renamed or switched off. */
 export async function markToolGroupsNotConfigured(entityManager: EntityManager, secretKeys: string[]): Promise<void> {
@@ -37,6 +35,7 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
         readonly entityManager: EntityManager,
         readonly repo: AgentToolGroupRepository,
         readonly moduleRef: ModuleRef,
+        readonly agentSecretService: AgentSecretService,
     ) {
         super(entityManager, repo, 'agentToolGroup', 'agent-hub', moduleRef);
     }
@@ -53,79 +52,14 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
         }
     }
 
-    /**
-     * Also accepts the tool hub's filters: `search` (the group or any of its tools), `source` (`curated`: built-in tools only,
-     * `team`: the rest, `has-team-tool`), `category` (id) and `setup=configured`. `hubCounts=true` adds the totals of the
-     * hub's menu to `meta`; they ignore the filters.
-     */
-    override async find(query: any, solidRequestContext: any = {}): Promise<any> {
-        const { search, source, category, setup, hubCounts, ...basicFilterDto } = query;
-        const hubFilters: HubFilters = { search, source, category, setup };
-        const isFiltered = Object.values(hubFilters).some(Boolean);
-        if (!isFiltered && !hubCounts) return this.findWithoutToolCode(basicFilterDto, solidRequestContext);
-
-        const groups = await this.loadForHub();
-        if (isFiltered) {
-            const ids = groups.filter((group) => this.matchesHub(group, hubFilters)).map((group) => group.id);
-            // No record has id 0: an empty list is not valid SQL.
-            const matching = { id: { $in: ids.length ? ids : [0] } };
-            basicFilterDto.filters = basicFilterDto.filters ? { $and: [basicFilterDto.filters, matching] } : matching;
-        }
-        const result = await this.findWithoutToolCode(basicFilterDto, solidRequestContext);
-        return hubCounts ? { ...result, meta: { ...result.meta, hubCounts: this.countForHub(groups) } } : result;
-    }
-
-    override async findOne(id: number, query: any = {}, solidRequestContext: any = {}) {
-        return withoutToolCode(await super.findOne(id, query, solidRequestContext));
-    }
-
-    private async findWithoutToolCode(query: any, solidRequestContext: any): Promise<any> {
-        const result = await super.find(query, solidRequestContext);
+    override async find(basicFilterDto: any, solidRequestContext: any = {}): Promise<any> {
+        const result = await super.find(basicFilterDto, solidRequestContext);
         result?.records?.forEach(withoutToolCode);
         return result;
     }
 
-    /** Every group the user may see, with only what the hub's filters look at. */
-    private async loadForHub(): Promise<AgentToolGroup[]> {
-        const qb = await this.repo.createSecurityRuleAwareQueryBuilder('toolGroup');
-        return qb
-            .leftJoin('toolGroup.tools', 'tool')
-            .leftJoin('toolGroup.categories', 'category')
-            .select(['name', 'title', 'description', 'configurationSchema', 'configured', 'id'].map((field) => `toolGroup.${field}`))
-            .addSelect(['tool.id', 'tool.name', 'tool.description', 'tool.type', 'category.id'])
-            .getMany();
-    }
-
-    private hasTeamTool(group: AgentToolGroup): boolean {
-        return group.tools.some((tool) => tool.type !== BUILT_IN_TOOL_TYPE);
-    }
-
-    /** The hub lists a group as configured only when it has something to configure. */
-    private isSetUp(group: AgentToolGroup): boolean {
-        return group.configured === true && hasSettings(group.configurationSchema);
-    }
-
-    private matchesHub(group: AgentToolGroup, { search, source, category, setup }: HubFilters): boolean {
-        const isCurated = group.tools.length > 0 && !this.hasTeamTool(group);
-        if (source === 'curated' && !isCurated) return false;
-        if (source === 'team' && isCurated) return false;
-        if (source === 'has-team-tool' && !this.hasTeamTool(group)) return false;
-        if (category && !group.categories.some((item) => String(item.id) === String(category))) return false;
-        if (setup === 'configured' && !this.isSetUp(group)) return false;
-        const term = String(search ?? '').trim().toLowerCase();
-        const texts = [group.title, group.name, group.description, ...group.tools.flatMap((tool) => [tool.name, tool.description])];
-        return !term || texts.some((text) => text?.toLowerCase().includes(term));
-    }
-
-    private countForHub(groups: AgentToolGroup[]) {
-        const categories: Record<string, number> = {};
-        for (const { id } of groups.flatMap((group) => group.categories)) categories[id] = (categories[id] ?? 0) + 1;
-        return {
-            all: groups.length,
-            categories,
-            hasTeamTool: groups.filter((group) => this.hasTeamTool(group)).length,
-            configured: groups.filter((group) => this.isSetUp(group)).length,
-        };
+    override async findOne(id: number, query: any = {}, solidRequestContext: any = {}) {
+        return withoutToolCode(await super.findOne(id, query, solidRequestContext));
     }
 
     /** Whether these settings are complete, and every secret they refer to exists and is active. */
@@ -152,6 +86,8 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
      *
      * Keeps `configured` up to date, whatever the caller sent for it: saving values makes it true when they are complete, and
      * asking for other settings makes it false until someone saves the values again.
+     *
+     * Saving values also links the secrets they refer to, to every agent that has a tool of this group.
      */
     override async update(id: number, dtoAsSent: any, files: Express.Multer.File[] = [], isPartialUpdate: boolean = false, solidRequestContext: any = {}, isUpdate: boolean = false): Promise<AgentToolGroup> {
         const { configured: _ignored, ...updateDto } = dtoAsSent;
@@ -161,12 +97,23 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
             if (nextValues !== undefined) {
                 updateDto.configured = await this.isComplete(nextSchema === undefined ? group?.configurationSchema : nextSchema, nextValues);
             } else {
-                if (!hasSettings(nextSchema)) updateDto.configured = true;
-                else if (!asksForTheSame(group?.configurationSchema, nextSchema)) updateDto.configured = false;
-                const values = parseConfiguration(group?.configurationValues);
-                if (values) updateDto.configurationValues = JSON.stringify(keepFittingValues(group.configurationSchema, nextSchema, values));
+                Object.assign(updateDto, afterSchemaChange(group, nextSchema));
             }
         }
-        return super.update(id, updateDto, files, isPartialUpdate, solidRequestContext, isUpdate);
+        const saved = await super.update(id, updateDto, files, isPartialUpdate, solidRequestContext, isUpdate);
+        if (nextValues !== undefined) await this.linkSecretsToAgents(id);
+        // Changing only the categories does not reach the subscriber, as for the tags of a tool.
+        if ('categoriesCommand' in updateDto) {
+            await this.moduleRef.get(AgentToolGroupSubscriber, { strict: false }).writeGroupToMetadata(id, this.entityManager);
+        }
+        return saved;
+    }
+
+    private async linkSecretsToAgents(groupId: number): Promise<void> {
+        const group = await this.repo.findOne({ where: { id: groupId } });
+        const links = await this.entityManager.getRepository(AgentTool).find({
+            where: { agentToolRegistry: { toolGroup: { id: groupId } } }, relations: { agentRegistry: true },
+        });
+        for (const agentId of new Set(links.map((link) => link.agentRegistry.id))) await this.agentSecretService.linkGroupSecrets(agentId, group);
     }
 }

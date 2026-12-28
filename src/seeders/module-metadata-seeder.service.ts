@@ -43,6 +43,9 @@ import { AgentSkill } from '../entities/agent-skill.entity';
 import { AgentSkillRegistry } from '../entities/agent-skill-registry.entity';
 import { AgentTool } from '../entities/agent-tool.entity';
 import { AgentToolRegistry } from '../entities/agent-tool-registry.entity';
+import { AgentToolCategory } from '../entities/agent-tool-category.entity';
+import { AgentToolGroup } from '../entities/agent-tool-group.entity';
+import { afterSchemaChange, hasRequiredValues } from '../helpers/agent-tool-group-configuration';
 import { AgentSecret } from '../entities/agent-secret.entity';
 import { AgentRole } from '../entities/agent-role.entity';
 import { Secret } from '../entities/secret.entity';
@@ -820,8 +823,9 @@ export class ModuleMetadataSeederService {
         const agents = this.getSeedArray<any>(overallMetadata?.agenthubAgents);
         const tools = this.getSeedArray<any>(overallMetadata?.agenthubTools);
         const skills = this.getSeedArray<any>(overallMetadata?.agenthubSkills);
+        const toolGroups = this.getSeedArray<any>(overallMetadata?.agenthubToolGroups);
         const tags = this.getSeedArray<any>(overallMetadata?.agenthubTags);
-        if (!agents.length && !tools.length && !skills.length && !tags.length) {
+        if (!agents.length && !tools.length && !toolGroups.length && !skills.length && !tags.length) {
             return { pruned: 0, upserted: 0 };
         }
         const moduleName = overallMetadata?.moduleMetadata?.name;
@@ -833,8 +837,9 @@ export class ModuleMetadataSeederService {
         const tagCount = await this.seedAgentHubTags(tags, module);
         const skillCount = await this.seedAgentHubSkills(skills, module);
         const toolCount = await this.seedAgentHubTools(tools, module);
+        const toolGroupCount = await this.seedAgentHubToolGroups(toolGroups, module);
         const agentCount = await this.seedAgentHubAgents(agents, module);
-        return { pruned: 0, upserted: tagCount + skillCount + toolCount + agentCount };
+        return { pruned: 0, upserted: tagCount + skillCount + toolCount + toolGroupCount + agentCount };
     }
 
     private async seedSecrets(overallMetadata: any): Promise<{ pruned: number; upserted: number }> {
@@ -983,6 +988,46 @@ export class ModuleMetadataSeederService {
             upserted++;
         }
         return upserted;
+    }
+
+    private async seedAgentHubToolGroups(toolGroups: any[], defaultModule: ModuleMetadata): Promise<number> {
+        const repo = this.dataSource.getRepository(AgentToolGroup);
+        const toolRepo = this.dataSource.getRepository(AgentToolRegistry);
+        let upserted = 0;
+        for (const record of toolGroups) {
+            const recordModule = await this.getAgentHubSeedModule(record, defaultModule);
+            const existing = await repo.findOne({ where: { name: record.name }, relations: { module: true, categories: true }, withDeleted: true });
+            const { categories: categoryNames = [], tools: toolNames = [], moduleUserKey, configurationSchema: schema, ...data } = record;
+            const categories = await this.getAgentHubSeedCategories(categoryNames, recordModule);
+            // Saved as text, as the API does.
+            data.configurationSchema = schema ? JSON.stringify(schema) : null;
+            let group: AgentToolGroup;
+            if (existing) {
+                // Values saved in this environment are kept.
+                const changes = afterSchemaChange(existing, schema);
+                group = await repo.save({ ...existing, ...data, ...changes, name: existing.name, module: recordModule, categories });
+            } else {
+                group = await repo.save(repo.create({ ...data, configured: hasRequiredValues(schema, null), module: recordModule, categories } as AgentToolGroup));
+            }
+            upserted++;
+
+            for (const toolName of toolNames) {
+                const tool = await toolRepo.findOneBy({ name: toolName });
+                if (!tool) throw new Error(`Cannot link tool group ${record.name}: tool ${toolName} was not found.`);
+                await toolRepo.update(tool.id, { toolGroup: group });
+            }
+        }
+        return upserted;
+    }
+
+    /** Categories are only names, so one that is missing is created. */
+    private async getAgentHubSeedCategories(names: string[], module: ModuleMetadata): Promise<AgentToolCategory[]> {
+        const repo = this.dataSource.getRepository(AgentToolCategory);
+        const categories: AgentToolCategory[] = [];
+        for (const name of new Set(names)) {
+            categories.push(await repo.findOneBy({ name }) ?? await repo.save(repo.create({ name, module })));
+        }
+        return categories;
     }
 
     private async seedAgentHubSkills(skills: any[], defaultModule: ModuleMetadata): Promise<number> {

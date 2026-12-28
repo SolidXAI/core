@@ -8,6 +8,7 @@ jest.mock('./agent-config-version.service', () => ({
     async createMany(dtos: any[]) { return dtos; }
     async update(id: number, dto: any) { return { id, ...dto }; }
   },
+  AgentConfigLinkService: class {},
 }));
 jest.mock('../entities/agent-tool-registry.entity', () => ({ AgentToolRegistry: class {} }));
 jest.mock('../entities/agent-tool.entity', () => ({ AgentTool: class {} }));

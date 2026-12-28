@@ -10,6 +10,7 @@ import { AgentToolRegistry } from '../entities/agent-tool-registry.entity';
 import { ModuleMetadataHelperService } from '../helpers/module-metadata-helper.service';
 import { AgentRegistrySubscriber } from './agent-registry.subscriber';
 import { AgentToolRegistrySubscriber } from './agent-tool-registry.subscriber';
+import { AgentToolGroupSubscriber } from './agent-tool-group.subscriber';
 import { AgentSkillRegistrySubscriber } from './agent-skill-registry.subscriber';
 import { AgentHubTagSubscriber } from './agent-hub-tag.subscriber';
 import { AgentSkillSubscriber } from './agent-skill.subscriber';
@@ -31,10 +32,11 @@ describe('AgentHub registry subscribers', () => {
                 [AgentSkillRegistrySubscriber, 'agenthubSkills'],
                 [AgentRegistrySubscriber, 'agenthubAgents'],
                 [AgentToolRegistrySubscriber, 'agenthubTools'],
+                [AgentToolGroupSubscriber, 'agenthubToolGroups'],
             ] as const) {
                 for (const idSource of ['databaseEntity', 'entityId']) {
                     await fs.writeFile(file, JSON.stringify({ [key]: [{ name: 'delete-me' }, { name: 'keep-me' }] }));
-                    const subscriber = new Subscriber({ subscribers: [] } as any, helper as any, {} as any);
+                    const subscriber = new (Subscriber as any)({ subscribers: [] }, helper, {}, {});
                     const event = { entity: { id: 1 as number | undefined }, manager,
                         [idSource]: idSource === 'databaseEntity' ? { id: 1 } : 1 };
                     await subscriber[`before${operation}`](event as any);
@@ -104,7 +106,7 @@ describe('AgentHub registry subscribers', () => {
                 findOne: async ({ where }: any) => ({ id: where.id, name: names[where.id - 1], module: { name: 'example-module' } }),
                 find: async () => [],
             }) };
-            const subscriber = new AgentToolRegistrySubscriber({ subscribers: [] } as any, helper as any, {} as any);
+            const subscriber = new AgentToolRegistrySubscriber({ subscribers: [] } as any, helper as any, {} as any, {} as any);
             await Promise.all(names.map(async (_, index) => {
                 const event = { entityId: index + 1, manager } as any;
                 await subscriber.beforeRemove(event);
@@ -115,6 +117,64 @@ describe('AgentHub registry subscribers', () => {
         } finally {
             await fs.rm(directory, { recursive: true, force: true });
         }
+    });
+
+    describe('tool groups', () => {
+        const module = { name: 'example-module' };
+        const group = {
+            id: 5, name: 'jira', title: 'Jira', iconName: 'bug_report', description: 'Issues', module, categories: [{ name: 'Tracking' }],
+            configurationSchema: '[{"name":"url","type":"shortText"}]', configurationValues: '{"url":"https://acme.test"}',
+            tools: [{ name: 'search', module }, { name: 'create', module }, { name: 'built_in', module: { name: 'solid-core' } }],
+        };
+
+        it.each(['afterInsert', 'afterUpdate'] as const)('writes the group with its tool names, without saved values, on %s', async (hook) => {
+            const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'tool-group-'));
+            const file = path.join(directory, 'metadata.json');
+            try {
+                await fs.writeFile(file, JSON.stringify({ agenthubToolGroups: hook === 'afterUpdate' ? [{ name: 'jira', tools: [] }] : [] }));
+                const subscriber = new AgentToolGroupSubscriber({ subscribers: [] } as any, { getModuleMetadataFilePath: async () => file } as any);
+                await subscriber[hook]({ entity: { id: 5 }, manager: { getRepository: () => ({ findOne: async () => group }) } } as any);
+                expect(JSON.parse(await fs.readFile(file, 'utf8')).agenthubToolGroups).toEqual([{
+                    name: 'jira', title: 'Jira', iconName: 'bug_report', description: 'Issues', categories: ['Tracking'],
+                    configurationSchema: [{ name: 'url', type: 'shortText' }], tools: ['create', 'search'], moduleUserKey: 'example-module',
+                }]);
+            } finally {
+                await fs.rm(directory, { recursive: true, force: true });
+            }
+        });
+
+        it('writes the groups again when a tool is created, moved, renamed or deleted, and only then', async () => {
+            const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'tool-group-tools-'));
+            const file = path.join(directory, 'a', 'metadata', 'metadata.json');
+            try {
+                await fs.mkdir(path.dirname(file), { recursive: true });
+                await fs.writeFile(file, '{}');
+                let tool: any = { id: 1, name: 'search', module, toolGroup: { id: 5 } };
+                const manager = { getRepository: () => ({ findOne: async () => tool, find: async () => [] }) };
+                const writeGroupToMetadata = jest.fn();
+                const subscriber = new AgentToolRegistrySubscriber({ subscribers: [] } as any, { getModuleMetadataFilePath: async () => file } as any,
+                    {} as any, { writeGroupToMetadata } as any);
+                const event = { entity: { id: 1 }, entityId: 1, manager } as any;
+                const written = () => writeGroupToMetadata.mock.calls.splice(0).map(([id]) => id);
+                const change = async (changes: any) => {
+                    await subscriber.beforeUpdate(event);
+                    tool = { ...tool, ...changes };
+                    await subscriber.afterUpdate(event);
+                    return written();
+                };
+
+                await subscriber.afterInsert(event);
+                expect(written()).toEqual([5]);
+                expect(await change({ description: 'New text' })).toEqual([]);
+                expect(await change({ name: 'find' })).toEqual([5]);
+                expect(await change({ toolGroup: { id: 6 } })).toEqual([5, 6]);
+                await subscriber.beforeRemove(event);
+                await subscriber.afterRemove(event);
+                expect(written()).toEqual([6]);
+            } finally {
+                await fs.rm(directory, { recursive: true, force: true });
+            }
+        });
     });
 
     it('keeps digits in module metadata paths', async () => {
@@ -165,7 +225,7 @@ describe('AgentHub registry subscribers', () => {
                 [AgentToolRegistry, AgentToolRegistrySubscriber],
                 [AgentSkillRegistry, AgentSkillRegistrySubscriber],
             ] as const) {
-                const subscriber = new Subscriber({ subscribers: [] } as any, helper as any, {} as any);
+                const subscriber = new (Subscriber as any)({ subscribers: [] }, helper, {}, {});
                 await subscriber[hook]({ entity: { id: 1 }, metadata: { target }, manager } as any);
             }
             const metadata = JSON.parse(await fs.readFile(file, 'utf8'));
@@ -206,7 +266,7 @@ describe('AgentHub registry subscribers', () => {
             const manager = { getRepository: () => ({ findOne: async () => ({
                 name: 'example', module: { name: 'example-module' }, tags: [], costLimit: 3,
             }) }) };
-            const subscriber = new Subscriber({ subscribers: [] } as any, helper as any, {} as any);
+            const subscriber = new (Subscriber as any)({ subscribers: [] }, helper, {}, {});
             await subscriber.afterUpdate({ entity: { id: 1 }, manager } as any);
             expect(JSON.parse(await fs.readFile(file, 'utf8'))[key][0].tags).toEqual([]);
         } finally {

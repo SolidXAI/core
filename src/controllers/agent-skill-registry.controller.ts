@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Param, UploadedFiles, UseInterceptors, Put, Get, Query, Delete, Patch } from '@nestjs/common';
+import { Controller, Post, Body, Headers, Param, UploadedFiles, UseInterceptors, Put, Get, Query, Delete, Patch } from '@nestjs/common';
 import { AnyFilesInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { AgentSkillRegistryService } from '../services/agent-skill-registry.service';
@@ -14,8 +14,14 @@ export class AgentSkillRegistryController {
   @ApiBearerAuth("jwt")
   @Post()
   @UseInterceptors(AnyFilesInterceptor())
-  create(@Body() createDto: CreateAgentSkillRegistryDto, @UploadedFiles() files: Array<Express.Multer.File>) {
-    return this.service.create(createDto, files);
+  create(
+    @Body() createDto: CreateAgentSkillRegistryDto,
+    @UploadedFiles() files: Array<Express.Multer.File>,
+    // Sent by the Agent Hub runtime with every custom_api_request, so the model never handles it.
+    @Headers('x-agenthub-session-id') agentSessionId?: string,
+  ) {
+    const proposalSessionId = agentSessionId?.trim();
+    return this.service.create(proposalSessionId ? { ...createDto, proposalSessionId } : createDto, files);
   }
 
   @ApiBearerAuth("jwt")

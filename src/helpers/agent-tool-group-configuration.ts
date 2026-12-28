@@ -81,3 +81,14 @@ export function asksForTheSame(currentSchema: unknown, nextSchema: unknown): boo
     const next = [...settingsByName(nextSchema).values()].map(requirementsOf).sort();
     return JSON.stringify(current) === JSON.stringify(next);
 }
+
+/** What else changes on a group when its schema is replaced: values that no longer fit are dropped, and new settings need setup. */
+export function afterSchemaChange(
+    group: { configurationSchema?: unknown; configurationValues?: unknown } | null | undefined, nextSchema: unknown,
+): { configured?: boolean; configurationValues?: string } {
+    const values = parseConfiguration(group?.configurationValues);
+    return {
+        ...(!hasSettings(nextSchema) ? { configured: true } : !asksForTheSame(group?.configurationSchema, nextSchema) ? { configured: false } : {}),
+        ...(values && { configurationValues: JSON.stringify(keepFittingValues(group?.configurationSchema, nextSchema, values)) }),
+    };
+}
