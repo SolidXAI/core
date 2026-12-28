@@ -98,6 +98,7 @@ export class ApiKeyService {
 
         return {
             sub: keyRecord.user.id,
+            apiKeyId: keyRecord.id,
             username: keyRecord.user.username,
             email: keyRecord.user.email,
             roles,

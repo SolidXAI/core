@@ -29,14 +29,20 @@ export class AgentToolRegistryService extends AgentConfigCatalogService<AgentToo
    super(entityManager, repo, 'agentToolRegistry', moduleRef, AgentTool, 'agentToolRegistry');
  }
 
+  private withTrimmedSource<T extends { sourceCode?: string }>(dto: T): T {
+    return typeof dto.sourceCode === 'string' ? { ...dto, sourceCode: dto.sourceCode.trim() } : dto;
+  }
+
   private withChecksum<T extends { type?: string; sourceCode?: string; checksum?: string }>(dto: T, existing?: AgentToolRegistry): T {
     if (!['custom', 'thirdparty'].includes(dto.type ?? existing?.type)) return dto;
 
-    const sourceCode = dto.sourceCode ?? existing?.sourceCode;
+    // Text fields are trimmed when they are saved, so the checksum has to describe the trimmed source.
+    const trimmed = this.withTrimmedSource(dto);
+    const sourceCode = trimmed.sourceCode ?? existing?.sourceCode;
     if (typeof sourceCode !== 'string') return dto;
 
     return {
-      ...dto,
+      ...trimmed,
       checksum: createHash('sha256').update(sourceCode, 'utf8').digest('hex'),
     };
   }
@@ -211,13 +217,14 @@ export class AgentToolRegistryService extends AgentConfigCatalogService<AgentToo
 
   override async update(
     id: number,
-    updateDto: UpdateAgentToolRegistryDto,
+    dtoAsSent: UpdateAgentToolRegistryDto,
     files: Express.Multer.File[] = [],
     isPartialUpdate = false,
     solidRequestContext: any = {},
     isUpdate = false,
   ): Promise<AgentToolRegistry> {
-    const existing = await this.repo.findOne({ where: { id } });
+    const updateDto = this.withTrimmedSource(dtoAsSent);
+    const existing = await this.repo.findOne({ where: { id }, relations: { toolGroup: true } });
     const changed = existing && ['sourceCode', 'name', 'type', 'description'].some(
       (key) => updateDto[key] !== undefined && updateDto[key] !== existing[key],
     );
@@ -226,6 +233,9 @@ export class AgentToolRegistryService extends AgentConfigCatalogService<AgentToo
       const checkedChecksum = createHash('sha256').update(existing.sourceCode ?? '', 'utf8').digest('hex');
       if (updateDto.checksum !== checkedChecksum) {
         throw new ConflictException('Tool source changed after checks. Run configuration and initialization again.');
+      }
+      if (existing.toolGroup?.configured === false) {
+        throw new BadRequestException(`Configure the tool group "${existing.toolGroup.title}" before publishing this tool.`);
       }
     }
     const dto = changed ? { ...updateDto, status: 'inactive', lastLoadError: null } : updateDto;

@@ -34,6 +34,9 @@ export interface ActiveUserData {
   /** The API key backing a short-lived admin embed access token. */
   portalApiKeyId?: number;
 
+  /** API key used to authenticate this request (audit attribution only). */
+  apiKeyId?: number;
+
   /**
    * The subject's (user) roles.
    * These are part of the JWT token, we simply decode them.

@@ -38,21 +38,25 @@ export const createWinstonLoggerConfig = () => ({
 
 export const WinstonLoggerConfig = createWinstonLoggerConfig();
 
+function isExternalConnectionQuery(query: string): boolean {
+    return /\bss_external_connection(?:_provider|_credential|_state)?\b/i.test(query);
+}
+
 export class WinstonTypeORMLogger implements TypeORMLogger {
     constructor(@Inject(WINSTON_MODULE_PROVIDER) private readonly logger: Logger) { }
 
     logQuery(query: string, parameters?: any[], queryRunner?: QueryRunner): void {
         if (Boolean(process.env.DEFAULT_DATABASE_LOGGING)) {
-            this.logger.info(`Query: ${query} Parameters: ${parameters}`);
+            this.logger.info(`Query: ${query} Parameters: ${isExternalConnectionQuery(query) ? "[REDACTED]" : parameters}`);
         }
     }
 
     logQueryError(error: string, query: string, parameters?: any[], queryRunner?: QueryRunner): void {
-        this.logger.error(`Query failed: ${error} | Query: ${query} | Parameters: ${parameters}`);
+        this.logger.error(isExternalConnectionQuery(query) ? "External connection database query failed (details redacted)" : `Query failed: ${error} | Query: ${query} | Parameters: ${parameters}`);
     }
 
     logQuerySlow(time: number, query: string, parameters?: any[], queryRunner?: QueryRunner): void {
-        this.logger.warn(`Slow query: ${time}ms | Query: ${query} | Parameters: ${parameters}`);
+        this.logger.warn(`Slow query: ${time}ms | Query: ${query} | Parameters: ${isExternalConnectionQuery(query) ? "[REDACTED]" : parameters}`);
     }
 
     logSchemaBuild(message: string, queryRunner?: QueryRunner): void {

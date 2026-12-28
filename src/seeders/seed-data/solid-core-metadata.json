@@ -8637,6 +8637,303 @@
         ]
       },
       {
+        "singularName": "agentToolCategory",
+        "pluralName": "agentToolCategories",
+        "displayName": "Agent Tool Categories",
+        "dataSource": "default",
+        "dataSourceType": "postgres",
+        "tableName": "ss_agent_tool_category",
+        "userKeyFieldUserKey": "name",
+        "isChild": false,
+        "isSystem": true,
+        "enableSoftDelete": false,
+        "enableAuditTracking": true,
+        "draftPublishWorkflow": false,
+        "internationalisation": false,
+        "legacyTableType": "none",
+        "fields": [
+          {
+            "name": "name",
+            "displayName": "Name",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": true,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "isUserKey": true,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "module",
+            "displayName": "Module",
+            "type": "relation",
+            "required": true,
+            "unique": false,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "relationType": "many-to-one",
+            "relationCoModelSingularName": "moduleMetadata",
+            "relationCreateInverse": false,
+            "relationCascade": "restrict",
+            "relationModelModuleName": "solid-core",
+            "isSystem": true
+          },
+          {
+            "name": "toolGroups",
+            "displayName": "Tool Groups",
+            "type": "relation",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "relationType": "many-to-many",
+            "relationCoModelSingularName": "agentToolGroup",
+            "relationCoModelFieldName": "categories",
+            "relationCreateInverse": false,
+            "relationCascade": "set null",
+            "relationModelModuleName": "solid-core",
+            "isSystem": true,
+            "isRelationManyToManyOwner": false,
+            "enableAuditTracking": true
+          }
+        ]
+      },
+      {
+        "singularName": "agentToolGroup",
+        "pluralName": "agentToolGroups",
+        "displayName": "Agent Tool Groups",
+        "dataSource": "default",
+        "dataSourceType": "postgres",
+        "tableName": "ss_agent_tool_group",
+        "userKeyFieldUserKey": "name",
+        "isChild": false,
+        "isSystem": true,
+        "enableSoftDelete": false,
+        "enableAuditTracking": true,
+        "draftPublishWorkflow": false,
+        "internationalisation": false,
+        "legacyTableType": "none",
+        "fields": [
+          {
+            "name": "title",
+            "displayName": "Title",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "isUserKey": false,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "name",
+            "displayName": "Name",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": true,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "isUserKey": true,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "description",
+            "displayName": "Description",
+            "description": null,
+            "type": "longText",
+            "ormType": "text",
+            "isSystem": true,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "defaultValue": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "iconName",
+            "displayName": "Icon",
+            "description": "Material Symbol name used to represent this tool group.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": true,
+            "defaultValue": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "columnName": null,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "image",
+            "displayName": "Image",
+            "description": "Optional logo of this tool group. Shown instead of the icon.",
+            "type": "mediaSingle",
+            "ormType": "varchar",
+            "isSystem": true,
+            "mediaTypes": [
+              "image"
+            ],
+            "mediaMaxSizeKb": 2048,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "columnName": null,
+            "mediaStorageProviderUserKey": "default-filesystem"
+          },
+          {
+            "name": "configurationSchema",
+            "displayName": "Configuration Schema",
+            "description": "List of the settings the tools in this group need. Describes the settings only, never their values.",
+            "type": "json",
+            "ormType": "simple-json",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "configurationValues",
+            "displayName": "Configuration Values",
+            "description": "Saved settings of this group, by setting name.",
+            "type": "json",
+            "ormType": "simple-json",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "configured",
+            "displayName": "Configured",
+            "description": "Whether the saved settings are complete, so the tools can be published. Set by the server.",
+            "type": "boolean",
+            "isSystem": true,
+            "defaultValue": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "columnName": null,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "proposalSessionId",
+            "displayName": "Proposal Session ID",
+            "description": "Agent chat session in which SolidX Native works on this group.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": true,
+            "defaultValue": null,
+            "min": null,
+            "max": null,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "isUserKey": false,
+            "enableAuditTracking": true,
+            "isPrimaryKey": false
+          },
+          {
+            "name": "module",
+            "displayName": "Module",
+            "type": "relation",
+            "required": true,
+            "unique": false,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "relationType": "many-to-one",
+            "relationCoModelSingularName": "moduleMetadata",
+            "relationCreateInverse": false,
+            "relationCascade": "restrict",
+            "relationModelModuleName": "solid-core",
+            "isSystem": true
+          },
+          {
+            "name": "categories",
+            "displayName": "Categories",
+            "type": "relation",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "relationType": "many-to-many",
+            "relationCoModelSingularName": "agentToolCategory",
+            "relationCoModelFieldName": "toolGroups",
+            "relationCreateInverse": true,
+            "relationCascade": "set null",
+            "relationModelModuleName": "solid-core",
+            "isSystem": true,
+            "isRelationManyToManyOwner": true,
+            "enableAuditTracking": true
+          },
+          {
+            "name": "tools",
+            "displayName": "Tools",
+            "description": null,
+            "type": "relation",
+            "ormType": "integer",
+            "isSystem": true,
+            "relationType": "one-to-many",
+            "relationCoModelFieldName": "toolGroup",
+            "relationCreateInverse": false,
+            "relationCoModelSingularName": "agentToolRegistry",
+            "relationCoModelColumnName": null,
+            "relationModelModuleName": "solid-core",
+            "relationCascade": "set null",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "relationJoinTableName": null,
+            "isRelationManyToManyOwner": null,
+            "relationFieldFixedFilter": null,
+            "enableAuditTracking": true
+          }
+        ]
+      },
+      {
         "singularName": "agentConfigVersion",
         "pluralName": "agentConfigVersions",
         "displayName": "Agent Config Versions",
@@ -9708,6 +10005,30 @@
             "enableAuditTracking": true
           },
           {
+            "name": "proposalSessionId",
+            "displayName": "Proposal Session ID",
+            "description": "Agent chat session in which SolidX Native drafted this tool.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": true,
+            "defaultValue": null,
+            "min": null,
+            "max": null,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "isUserKey": false,
+            "enableAuditTracking": true,
+            "isPrimaryKey": false
+          },
+          {
             "name": "module",
             "displayName": "Module",
             "type": "relation",
@@ -9722,6 +10043,23 @@
             "relationCascade": "restrict",
             "relationModelModuleName": "solid-core",
             "isSystem": true
+          },
+          {
+            "name": "toolGroup",
+            "displayName": "Tool Group",
+            "type": "relation",
+            "required": false,
+            "unique": false,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "relationType": "many-to-one",
+            "relationCoModelSingularName": "agentToolGroup",
+            "relationCreateInverse": true,
+            "relationCascade": "set null",
+            "relationModelModuleName": "solid-core",
+            "isSystem": true,
+            "relationCoModelFieldName": "tools"
           },
           {
             "name": "tags",
@@ -9891,6 +10229,30 @@
             "decryptWhen": null,
             "columnName": null,
             "enableAuditTracking": true
+          },
+          {
+            "name": "proposalSessionId",
+            "displayName": "Proposal Session ID",
+            "description": "Agent chat session in which SolidX Native drafted this skill.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": true,
+            "defaultValue": null,
+            "min": null,
+            "max": null,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "isUserKey": false,
+            "enableAuditTracking": true,
+            "isPrimaryKey": false
           },
           {
             "name": "module",
@@ -13281,6 +13643,504 @@
           }
         ],
         "moduleUserKey": "solid-core"
+      },
+      {
+        "singularName": "externalConnectionProvider",
+        "pluralName": "externalConnectionProviders",
+        "tableName": "ss_external_connection_provider",
+        "displayName": "External Connection Provider",
+        "description": "Dynamically configured external OAuth provider.",
+        "dataSource": "default",
+        "dataSourceType": "postgres",
+        "userKeyFieldUserKey": "slug",
+        "isSystem": true,
+        "isChild": false,
+        "enableSoftDelete": false,
+        "enableAuditTracking": false,
+        "draftPublishWorkflow": false,
+        "internationalisation": false,
+        "legacyTableType": "none",
+        "fields": [
+          {
+            "name": "name",
+            "displayName": "Name",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "isUserKey": false
+          },
+          {
+            "name": "slug",
+            "displayName": "Slug / User Key",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": true,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "isUserKey": true
+          },
+          {
+            "name": "code",
+            "displayName": "Code",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "description",
+            "displayName": "Description",
+            "type": "longText",
+            "ormType": "text",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "authenticationType",
+            "displayName": "Authentication Type",
+            "type": "selectionStatic",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "selectionStaticValues": [
+              "oauth2_authorization_code:OAuth 2.0 Authorization Code"
+            ],
+            "selectionValueType": "string",
+            "isMultiSelect": false,
+            "defaultValue": "oauth2_authorization_code"
+          },
+          {
+            "name": "clientId",
+            "displayName": "Client ID",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "clientSecret",
+            "displayName": "Client Secret",
+            "type": "longText",
+            "ormType": "text",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": true,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "description": "Encrypted explicitly by the external connection service; never exposed through generic CRUD."
+          },
+          {
+            "name": "authorizationUrl",
+            "displayName": "Authorization URL",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "max": 2048
+          },
+          {
+            "name": "tokenUrl",
+            "displayName": "Token URL",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "max": 2048
+          },
+          {
+            "name": "revocationUrl",
+            "displayName": "Revocation URL",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "max": 2048
+          },
+          {
+            "name": "profileUrl",
+            "displayName": "UserInfo URL",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "max": 2048
+          },
+          {
+            "name": "baseUrl",
+            "displayName": "API Base URL",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "max": 2048
+          },
+          {
+            "name": "scopes",
+            "displayName": "Scopes",
+            "type": "longText",
+            "ormType": "text",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "isActive",
+            "displayName": "Active",
+            "type": "boolean",
+            "ormType": "boolean",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "defaultValue": "true"
+          }
+        ]
+      },
+      {
+        "singularName": "externalConnection",
+        "pluralName": "externalConnections",
+        "tableName": "ss_external_connection",
+        "displayName": "External Connection",
+        "description": "Authorised external account; managed by dedicated endpoints.",
+        "dataSource": "default",
+        "dataSourceType": "postgres",
+        "userKeyFieldUserKey": "slug",
+        "isSystem": true,
+        "isChild": false,
+        "enableSoftDelete": false,
+        "enableAuditTracking": false,
+        "draftPublishWorkflow": false,
+        "internationalisation": false,
+        "legacyTableType": "none",
+        "fields": [
+          {
+            "name": "name",
+            "displayName": "Name",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "isUserKey": false
+          },
+          {
+            "name": "slug",
+            "displayName": "Slug / User Key",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": true,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "isUserKey": true
+          },
+          {
+            "name": "provider",
+            "displayName": "Provider",
+            "type": "relation",
+            "ormType": "integer",
+            "required": true,
+            "unique": false,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "relationType": "many-to-one",
+            "relationCoModelSingularName": "externalConnectionProvider",
+            "relationCreateInverse": false,
+            "relationCascade": "restrict",
+            "relationModelModuleName": "solid-core"
+          },
+          {
+            "name": "ownershipType",
+            "displayName": "Ownership",
+            "type": "selectionStatic",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "selectionStaticValues": [
+              "personal:Personal",
+              "shared:Shared"
+            ],
+            "selectionValueType": "string",
+            "isMultiSelect": false,
+            "defaultValue": "personal"
+          },
+          {
+            "name": "user",
+            "displayName": "Owner",
+            "type": "relation",
+            "ormType": "integer",
+            "required": false,
+            "unique": false,
+            "index": true,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "relationType": "many-to-one",
+            "relationCoModelSingularName": "user",
+            "relationCreateInverse": false,
+            "relationCascade": "restrict",
+            "relationModelModuleName": "solid-core"
+          },
+          {
+            "name": "status",
+            "displayName": "Status",
+            "type": "selectionStatic",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "selectionStaticValues": [
+              "pending:Pending",
+              "connected:Connected",
+              "expired:Expired",
+              "revoked:Revoked",
+              "error:Error"
+            ],
+            "selectionValueType": "string",
+            "isMultiSelect": false,
+            "defaultValue": "pending"
+          },
+          {
+            "name": "grantedScopes",
+            "displayName": "Granted Scopes",
+            "type": "longText",
+            "ormType": "text",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "externalAccountId",
+            "displayName": "External Account ID",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "externalAccountName",
+            "displayName": "External Account Name",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "lastConnectedAt",
+            "displayName": "Last Connected",
+            "type": "datetime",
+            "ormType": "timestamp",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "lastError",
+            "displayName": "Last Error",
+            "type": "longText",
+            "ormType": "text",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          }
+        ]
+      },
+      {
+        "singularName": "externalConnectionCredential",
+        "pluralName": "externalConnectionCredentials",
+        "tableName": "ss_external_connection_credential",
+        "displayName": "External Connection Credential",
+        "description": "Internal encrypted credential model; no view, action, menu or CRUD controller.",
+        "dataSource": "default",
+        "dataSourceType": "postgres",
+        "userKeyFieldUserKey": "id",
+        "isSystem": true,
+        "isChild": false,
+        "enableSoftDelete": false,
+        "enableAuditTracking": false,
+        "draftPublishWorkflow": false,
+        "internationalisation": false,
+        "legacyTableType": "none",
+        "fields": [
+          {
+            "name": "connection",
+            "displayName": "Connection",
+            "type": "relation",
+            "ormType": "integer",
+            "required": true,
+            "unique": true,
+            "index": true,
+            "private": true,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "relationType": "many-to-one",
+            "relationCoModelSingularName": "externalConnection",
+            "relationCreateInverse": false,
+            "relationCascade": "cascade",
+            "relationModelModuleName": "solid-core"
+          },
+          {
+            "name": "accessToken",
+            "displayName": "Access Token",
+            "type": "longText",
+            "ormType": "text",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": true,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "description": "Encrypted explicitly by the external connection service; never exposed through generic CRUD."
+          },
+          {
+            "name": "refreshToken",
+            "displayName": "Refresh Token",
+            "type": "longText",
+            "ormType": "text",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": true,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "description": "Encrypted explicitly by the external connection service; never exposed through generic CRUD."
+          },
+          {
+            "name": "tokenType",
+            "displayName": "Token Type",
+            "type": "shortText",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": true,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
+            "name": "expiresAt",
+            "displayName": "Expires At",
+            "type": "datetime",
+            "ormType": "timestamptz",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": true,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          }
+        ]
       }
     ]
   },
@@ -13295,7 +14155,16 @@
     "mcp:invoke",
     "agent:invoke",
     "settings:view_encrypted",
-    "dashboard:queue-health:*"
+    "dashboard:queue-health:*",
+    "external-connection:provider:*:manage",
+    "external-connection:provider:*:use",
+    "external-connection:connection:*:manage",
+    "external-connection:connection:*:consume:read",
+    "external-connection:connection:*:consume:write",
+    "external-connection:connection:*:activity:view",
+    "external-connection:personal:consume:read",
+    "external-connection:personal:consume:write",
+    "external-connection:shared:create"
   ],
   "roles": [
     {
@@ -14460,6 +15329,19 @@
       "modelUserKey": "agentRegistry"
     },
     {
+      "displayName": "Tool Groups Hub",
+      "name": "agentToolGroup-hub-action",
+      "type": "custom",
+      "domain": "",
+      "context": "",
+      "customComponent": "/admin/core/solid-core/agent-tool-group/hub",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolGroup"
+    },
+    {
       "displayName": "Agent Tool Registry List Action",
       "name": "agentToolRegistry-list-action",
       "type": "solid",
@@ -14497,6 +15379,19 @@
       "viewUserKey": "agentToolRegistry-tree-view",
       "moduleUserKey": "solid-core",
       "modelUserKey": "agentToolRegistry"
+    },
+    {
+      "displayName": "Skills Hub",
+      "name": "agentSkillRegistry-hub-action",
+      "type": "custom",
+      "domain": "",
+      "context": "",
+      "customComponent": "/admin/core/solid-core/agent-skill-registry/hub",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentSkillRegistry"
     },
     {
       "displayName": "Skills List Action",
@@ -14562,6 +15457,32 @@
       "viewUserKey": "agentHubTag-list-view",
       "moduleUserKey": "solid-core",
       "modelUserKey": "agentHubTag"
+    },
+    {
+      "displayName": "Agent Tool Categories List Action",
+      "name": "agentToolCategory-list-action",
+      "type": "solid",
+      "domain": "",
+      "context": "",
+      "customComponent": "",
+      "customIsModal": true,
+      "serverEndpoint": "",
+      "viewUserKey": "agentToolCategory-list-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolCategory"
+    },
+    {
+      "displayName": "Agent Tool Groups List Action",
+      "name": "agentToolGroup-list-action",
+      "type": "solid",
+      "domain": "",
+      "context": "",
+      "customComponent": "",
+      "customIsModal": true,
+      "serverEndpoint": "",
+      "viewUserKey": "agentToolGroup-list-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolGroup"
     },
     {
       "displayName": "Agent Tool List Action",
@@ -14991,6 +15912,175 @@
       "viewUserKey": "agentUserMemory-tree-view",
       "moduleUserKey": "solid-core",
       "modelUserKey": "agentUserMemory"
+    },
+    {
+      "displayName": "Connection Providers",
+      "name": "externalConnectionProvider-list-action",
+      "type": "solid",
+      "domain": "",
+      "context": "",
+      "customComponent": "",
+      "customIsModal": true,
+      "serverEndpoint": "",
+      "viewUserKey": "externalConnectionProvider-list-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnectionProvider"
+    },
+    {
+      "displayName": "Connections",
+      "name": "externalConnection-list-action",
+      "type": "solid",
+      "domain": "",
+      "context": "",
+      "customComponent": "",
+      "customIsModal": true,
+      "serverEndpoint": "",
+      "viewUserKey": "externalConnection-list-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnection"
+    },
+    {
+      "displayName": "Connection Provider Cards",
+      "name": "externalConnectionProvider-card-action",
+      "type": "solid",
+      "domain": "",
+      "context": "",
+      "customComponent": "",
+      "customIsModal": true,
+      "serverEndpoint": "",
+      "viewUserKey": "externalConnectionProvider-card-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnectionProvider"
+    },
+    {
+      "displayName": "Connection Provider Form",
+      "name": "externalConnectionProvider-form-action",
+      "type": "solid",
+      "domain": "",
+      "context": "",
+      "customComponent": "",
+      "customIsModal": true,
+      "serverEndpoint": "",
+      "viewUserKey": "externalConnectionProvider-form-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnectionProvider"
+    },
+    {
+      "displayName": "External Connection Cards",
+      "name": "externalConnection-card-action",
+      "type": "solid",
+      "domain": "",
+      "context": "",
+      "customComponent": "",
+      "customIsModal": true,
+      "serverEndpoint": "",
+      "viewUserKey": "externalConnection-card-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnection"
+    },
+    {
+      "displayName": "External Connection Form",
+      "name": "externalConnection-form-action",
+      "type": "solid",
+      "domain": "",
+      "context": "",
+      "customComponent": "",
+      "customIsModal": true,
+      "serverEndpoint": "",
+      "viewUserKey": "externalConnection-form-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnection"
+    },
+    {
+      "displayName": "Connection Providers",
+      "name": "externalConnectionProvider-custom-hub-action",
+      "type": "custom",
+      "domain": "",
+      "context": "{}",
+      "customComponent": "/admin/core/solid-core/external-connection-provider/hub",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnectionProvider"
+    },
+    {
+      "displayName": "Connection Providers Editor",
+      "name": "externalConnectionProvider-custom-editor-action",
+      "type": "custom",
+      "domain": "",
+      "context": "{}",
+      "customComponent": "/admin/core/solid-core/external-connection-provider/editor",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "externalConnectionProvider-list-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnectionProvider"
+    },
+    {
+      "displayName": "Connections",
+      "name": "externalConnection-custom-hub-action",
+      "type": "custom",
+      "domain": "",
+      "context": "{}",
+      "customComponent": "/admin/core/solid-core/external-connection/hub",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnection"
+    },
+    {
+      "displayName": "Connections Editor",
+      "name": "externalConnection-custom-editor-action",
+      "type": "custom",
+      "domain": "",
+      "context": "{}",
+      "customComponent": "/admin/core/solid-core/external-connection/editor",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "externalConnection-list-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnection"
+    },
+    {
+      "displayName": "Connection Provider Create",
+      "name": "externalConnectionProvider-custom-create-action",
+      "type": "custom",
+      "domain": "",
+      "context": "{}",
+      "customComponent": "/admin/core/solid-core/external-connection-provider/editor/new",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "externalConnectionProvider-list-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnectionProvider"
+    },
+    {
+      "displayName": "Connection Create",
+      "name": "externalConnection-custom-create-action",
+      "type": "custom",
+      "domain": "",
+      "context": "{}",
+      "customComponent": "/admin/core/solid-core/external-connection/editor/new",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "externalConnection-list-view",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnection"
+    },
+    {
+      "displayName": "External Connection Activity",
+      "name": "externalConnectionActivity-custom-hub-action",
+      "type": "custom",
+      "domain": "",
+      "context": "{}",
+      "customComponent": "/admin/core/solid-core/external-connection-activity/hub",
+      "customIsModal": false,
+      "serverEndpoint": "",
+      "viewUserKey": "",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": ""
     }
   ],
   "menus": [
@@ -15514,7 +16604,7 @@
     {
       "displayName": "Tools",
       "name": "agentToolRegistry-menu-item",
-      "sequenceNumber": 3,
+      "sequenceNumber": 12,
       "actionUserKey": "agentToolRegistry-list-action",
       "moduleUserKey": "solid-core",
       "menuGroupUserKey": "agent-builder-menu-group",
@@ -15525,7 +16615,7 @@
       "displayName": "Skills",
       "name": "agentSkillRegistry-menu-item",
       "sequenceNumber": 4,
-      "actionUserKey": "agentSkillRegistry-list-action",
+      "actionUserKey": "agentSkillRegistry-hub-action",
       "moduleUserKey": "solid-core",
       "menuGroupUserKey": "agent-builder-menu-group",
       "parentMenuItemUserKey": "",
@@ -15582,6 +16672,26 @@
       "iconName": "sell"
     },
     {
+      "displayName": "Tool Categories",
+      "name": "agentToolCategory-menu-item",
+      "sequenceNumber": 11,
+      "actionUserKey": "agentToolCategory-list-action",
+      "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
+      "iconName": "category"
+    },
+    {
+      "displayName": "Tool Groups",
+      "name": "agentToolGroup-menu-item",
+      "sequenceNumber": 3,
+      "actionUserKey": "agentToolGroup-hub-action",
+      "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "agent-builder-menu-group",
+      "parentMenuItemUserKey": "",
+      "iconName": "folder"
+    },
+    {
       "displayName": "Human Requests",
       "name": "agentHumanRequest-menu-item",
       "sequenceNumber": 7,
@@ -15600,6 +16710,46 @@
       "menuGroupUserKey": "agent-builder-menu-group",
       "parentMenuItemUserKey": "",
       "iconName": "psychology"
+    },
+    {
+      "displayName": "External Connections",
+      "name": "externalConnections-menu-item",
+      "sequenceNumber": 11,
+      "actionUserKey": "",
+      "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
+      "parentMenuItemUserKey": "",
+      "iconName": "link"
+    },
+    {
+      "displayName": "Connection Providers",
+      "name": "externalConnectionProvider-menu-item",
+      "sequenceNumber": 1,
+      "actionUserKey": "externalConnectionProvider-custom-hub-action",
+      "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
+      "parentMenuItemUserKey": "externalConnections-menu-item",
+      "iconName": "settings"
+    },
+    {
+      "displayName": "Connections",
+      "name": "externalConnection-menu-item",
+      "sequenceNumber": 2,
+      "actionUserKey": "externalConnection-custom-hub-action",
+      "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
+      "parentMenuItemUserKey": "externalConnections-menu-item",
+      "iconName": "link"
+    },
+    {
+      "displayName": "Activity",
+      "name": "externalConnectionActivity-menu-item",
+      "sequenceNumber": 3,
+      "actionUserKey": "externalConnectionActivity-custom-hub-action",
+      "moduleUserKey": "solid-core",
+      "menuGroupUserKey": "app-builder-menu-group",
+      "parentMenuItemUserKey": "externalConnections-menu-item",
+      "iconName": "history"
     }
   ],
   "views": [
@@ -27723,6 +28873,12 @@
           {
             "type": "field",
             "attrs": {
+              "name": "toolGroup"
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
               "name": "module"
             }
           }
@@ -27870,6 +29026,12 @@
                         "type": "field",
                         "attrs": {
                           "name": "tags"
+                        }
+                      },
+                      {
+                        "type": "field",
+                        "attrs": {
+                          "name": "toolGroup"
                         }
                       },
                       {
@@ -28313,6 +29475,346 @@
                             "attrs": {
                               "name": "agents",
                               "editWidget": "DefaultRelationManyToManyCheckBoxFormEditWidget",
+                              "showLabel": false
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "agentToolCategory-list-view",
+      "displayName": "Agent Tool Categories",
+      "type": "list",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolCategory",
+      "layout": {
+        "type": "list",
+        "attrs": {
+          "pagination": true,
+          "pageSizeOptions": [
+            10,
+            25,
+            50
+          ],
+          "enableGlobalSearch": true,
+          "create": true,
+          "edit": true,
+          "delete": true,
+          "allowedViews": [
+            "list"
+          ]
+        },
+        "children": [
+          {
+            "type": "field",
+            "attrs": {
+              "name": "id"
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "name",
+              "isSearchable": true,
+              "sortable": true
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "module"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "agentToolCategory-form-view",
+      "displayName": "Agent Tool Category",
+      "type": "form",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolCategory",
+      "layout": {
+        "type": "form",
+        "attrs": {
+          "name": "form-1",
+          "label": "Agent Tool Category",
+          "className": "grid",
+          "showAddFormButton": true,
+          "showEditFormButton": true
+        },
+        "children": [
+          {
+            "type": "sheet",
+            "attrs": {
+              "name": "sheet-1"
+            },
+            "children": [
+              {
+                "type": "notebook",
+                "attrs": {
+                  "name": "notebook-1"
+                },
+                "children": [
+                  {
+                    "type": "page",
+                    "attrs": {
+                      "name": "details",
+                      "label": "Details"
+                    },
+                    "children": [
+                      {
+                        "type": "group",
+                        "attrs": {
+                          "name": "details-fields",
+                          "label": "",
+                          "className": "col-12 sm:col-12 md:col-6 lg:col-6"
+                        },
+                        "children": [
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "name"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "module"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "page",
+                    "attrs": {
+                      "name": "toolGroups",
+                      "label": "Tool Groups"
+                    },
+                    "children": [
+                      {
+                        "type": "group",
+                        "attrs": {
+                          "name": "toolGroups-fields",
+                          "label": "",
+                          "className": "col-12"
+                        },
+                        "children": [
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "toolGroups",
+                              "editWidget": "DefaultRelationManyToManyCheckBoxFormEditWidget",
+                              "showLabel": false
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "agentToolGroup-list-view",
+      "displayName": "Agent Tool Groups",
+      "type": "list",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolGroup",
+      "layout": {
+        "type": "list",
+        "attrs": {
+          "pagination": true,
+          "pageSizeOptions": [
+            10,
+            25,
+            50
+          ],
+          "enableGlobalSearch": true,
+          "create": true,
+          "edit": true,
+          "delete": true,
+          "allowedViews": [
+            "list"
+          ]
+        },
+        "children": [
+          {
+            "type": "field",
+            "attrs": {
+              "name": "id"
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "title",
+              "isSearchable": true,
+              "sortable": true
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "name",
+              "isSearchable": true,
+              "sortable": true
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "iconName",
+              "label": "Icon",
+              "isSearchable": false,
+              "sortable": false,
+              "viewWidget": "SolidIconNameListViewWidget"
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "module"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "agentToolGroup-form-view",
+      "displayName": "Agent Tool Group",
+      "type": "form",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "agentToolGroup",
+      "layout": {
+        "type": "form",
+        "attrs": {
+          "name": "form-1",
+          "label": "Agent Tool Group",
+          "className": "grid",
+          "showAddFormButton": true,
+          "showEditFormButton": true
+        },
+        "children": [
+          {
+            "type": "sheet",
+            "attrs": {
+              "name": "sheet-1"
+            },
+            "children": [
+              {
+                "type": "notebook",
+                "attrs": {
+                  "name": "notebook-1"
+                },
+                "children": [
+                  {
+                    "type": "page",
+                    "attrs": {
+                      "name": "details",
+                      "label": "Details"
+                    },
+                    "children": [
+                      {
+                        "type": "group",
+                        "attrs": {
+                          "name": "details-fields",
+                          "label": "",
+                          "className": "col-12 sm:col-12 md:col-6 lg:col-6"
+                        },
+                        "children": [
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "title"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "name"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "iconName",
+                              "editWidget": "SolidIconEditWidget",
+                              "viewWidget": "SolidIconViewWidget"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "image"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "description"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "categories"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "configurationSchema",
+                              "editWidget": "AgentToolGroupSchemaEditWidget"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "module"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "page",
+                    "attrs": {
+                      "name": "tools",
+                      "label": "Tools"
+                    },
+                    "children": [
+                      {
+                        "type": "group",
+                        "attrs": {
+                          "name": "tools-fields",
+                          "label": "",
+                          "className": "col-12"
+                        },
+                        "children": [
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "tools",
                               "showLabel": false
                             }
                           }
@@ -32337,6 +33839,594 @@
             "attrs": {
               "name": "session"
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "externalConnectionProvider-list-view",
+      "displayName": "Connection Providers",
+      "type": "list",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnectionProvider",
+      "layout": {
+        "type": "list",
+        "attrs": {
+          "pagination": true,
+          "pageSizeOptions": [
+            10,
+            25,
+            50
+          ],
+          "enableGlobalSearch": false,
+          "create": true,
+          "edit": true,
+          "createAction": "externalConnectionProvider-custom-create-action",
+          "editAction": "externalConnectionProvider-custom-editor-action",
+          "delete": false,
+          "export": false,
+          "import": false,
+          "allowedViews": [
+            "list",
+            "card"
+          ]
+        },
+        "children": [
+          {
+            "type": "field",
+            "attrs": {
+              "name": "id",
+              "sortable": false
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "name",
+              "sortable": false
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "code",
+              "sortable": false
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "authenticationType",
+              "sortable": false
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "isActive",
+              "sortable": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "externalConnection-list-view",
+      "displayName": "Connections",
+      "type": "list",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnection",
+      "layout": {
+        "type": "list",
+        "attrs": {
+          "pagination": true,
+          "pageSizeOptions": [
+            10,
+            25,
+            50
+          ],
+          "enableGlobalSearch": false,
+          "create": true,
+          "edit": true,
+          "createAction": "externalConnection-custom-create-action",
+          "editAction": "externalConnection-custom-editor-action",
+          "delete": false,
+          "export": false,
+          "import": false,
+          "allowedViews": [
+            "list",
+            "card"
+          ]
+        },
+        "children": [
+          {
+            "type": "field",
+            "attrs": {
+              "name": "id",
+              "sortable": false
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "name",
+              "sortable": false
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "provider",
+              "sortable": false
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "ownershipType",
+              "sortable": false
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "status",
+              "sortable": false
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "externalAccountName",
+              "sortable": false
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
+              "name": "lastConnectedAt",
+              "sortable": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "externalConnectionProvider-card-view",
+      "displayName": "Connection Provider Cards",
+      "type": "card",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnectionProvider",
+      "layout": {
+        "type": "card",
+        "attrs": {
+          "pagination": true,
+          "pageSize": 24,
+          "pageSizeOptions": [
+            12,
+            24,
+            48
+          ],
+          "enableGlobalSearch": false,
+          "create": true,
+          "edit": true,
+          "createAction": "externalConnectionProvider-custom-create-action",
+          "editAction": "externalConnectionProvider-custom-editor-action",
+          "delete": false,
+          "export": false,
+          "import": false,
+          "allowedViews": [
+            "list",
+            "card"
+          ]
+        },
+        "children": [
+          {
+            "type": "card",
+            "attrs": {
+              "name": "Connection Provider",
+              "cardWidget": "ExternalConnectionCard"
+            },
+            "children": [
+              {
+                "type": "field",
+                "attrs": {
+                  "name": "name"
+                }
+              },
+              {
+                "type": "field",
+                "attrs": {
+                  "name": "code"
+                }
+              },
+              {
+                "type": "field",
+                "attrs": {
+                  "name": "description"
+                }
+              },
+              {
+                "type": "field",
+                "attrs": {
+                  "name": "isActive"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "externalConnectionProvider-form-view",
+      "displayName": "Connection Provider",
+      "type": "form",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnectionProvider",
+      "layout": {
+        "type": "form",
+        "onFormLayoutLoad": "externalConnectionFormLayout",
+        "attrs": {
+          "name": "external-provider-form",
+          "label": "Connection Provider",
+          "className": "grid",
+          "showDeleteFormButton": false,
+          "formButtons": [
+            {
+              "attrs": {
+                "label": "Rotate client secret",
+                "action": "ExternalProviderRotateSecret",
+                "openInPopup": true,
+                "closable": true,
+                "actionInContextMenu": true,
+                "roles": [
+                  "Admin"
+                ]
+              }
+            }
+          ]
+        },
+        "children": [
+          {
+            "type": "sheet",
+            "attrs": {
+              "name": "sheet-1"
+            },
+            "children": [
+              {
+                "type": "group",
+                "attrs": {
+                  "name": "identity",
+                  "label": "Provider",
+                  "className": "col-12 sm:col-12 md:col-6 lg:col-6"
+                },
+                "children": [
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "name"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "code",
+                      "editWidget": "ExternalProviderCodeEdit",
+                      "viewWidget": "ExternalProviderCodeView"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "description"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "authenticationType"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "isActive"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "group",
+                "attrs": {
+                  "name": "client",
+                  "label": "OAuth client",
+                  "className": "col-12 sm:col-12 md:col-6 lg:col-6"
+                },
+                "children": [
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "clientId"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "clientSecret",
+                      "editWidget": "MaskedShortTextFormEditWidget",
+                      "autoComplete": "new-password"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "scopes"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "group",
+                "attrs": {
+                  "name": "endpoints",
+                  "label": "Endpoints",
+                  "className": "col-12 sm:col-12 md:col-6 lg:col-6"
+                },
+                "children": [
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "authorizationUrl"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "tokenUrl"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "revocationUrl"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "profileUrl"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "baseUrl"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "externalConnection-card-view",
+      "displayName": "External Connection Cards",
+      "type": "card",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnection",
+      "layout": {
+        "type": "card",
+        "attrs": {
+          "pagination": true,
+          "pageSize": 24,
+          "pageSizeOptions": [
+            12,
+            24,
+            48
+          ],
+          "enableGlobalSearch": false,
+          "create": true,
+          "edit": true,
+          "createAction": "externalConnection-custom-create-action",
+          "editAction": "externalConnection-custom-editor-action",
+          "delete": false,
+          "export": false,
+          "import": false,
+          "allowedViews": [
+            "list",
+            "card"
+          ]
+        },
+        "children": [
+          {
+            "type": "card",
+            "attrs": {
+              "name": "External Connection",
+              "cardWidget": "ExternalConnectionCard"
+            },
+            "children": [
+              {
+                "type": "field",
+                "attrs": {
+                  "name": "name"
+                }
+              },
+              {
+                "type": "field",
+                "attrs": {
+                  "name": "provider"
+                }
+              },
+              {
+                "type": "field",
+                "attrs": {
+                  "name": "ownershipType"
+                }
+              },
+              {
+                "type": "field",
+                "attrs": {
+                  "name": "status"
+                }
+              },
+              {
+                "type": "field",
+                "attrs": {
+                  "name": "externalAccountName"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "externalConnection-form-view",
+      "displayName": "External Connection",
+      "type": "form",
+      "context": "{}",
+      "moduleUserKey": "solid-core",
+      "modelUserKey": "externalConnection",
+      "layout": {
+        "type": "form",
+        "onFormLayoutLoad": "externalConnectionFormLayout",
+        "attrs": {
+          "name": "external-connection-form",
+          "label": "External Connection",
+          "className": "grid",
+          "showDeleteFormButton": false,
+          "formButtons": [
+            {
+              "attrs": {
+                "label": "Connect / Reconnect",
+                "action": "ExternalConnectionAuthorize",
+                "openInPopup": true,
+                "closable": true,
+                "actionInContextMenu": true
+              }
+            },
+            {
+              "attrs": {
+                "label": "Test connection",
+                "action": "ExternalConnectionTest",
+                "openInPopup": true,
+                "closable": true,
+                "actionInContextMenu": true
+              }
+            },
+            {
+              "attrs": {
+                "label": "Refresh token",
+                "action": "ExternalConnectionRefresh",
+                "openInPopup": true,
+                "closable": true,
+                "actionInContextMenu": true
+              }
+            },
+            {
+              "attrs": {
+                "label": "Revoke connection",
+                "action": "ExternalConnectionRevoke",
+                "openInPopup": true,
+                "closable": true,
+                "actionInContextMenu": true
+              }
+            }
+          ]
+        },
+        "children": [
+          {
+            "type": "sheet",
+            "attrs": {
+              "name": "sheet-1"
+            },
+            "children": [
+              {
+                "type": "group",
+                "attrs": {
+                  "name": "identity",
+                  "label": "Connection",
+                  "className": "col-12 sm:col-12 md:col-6 lg:col-6"
+                },
+                "children": [
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "name"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "provider",
+                      "editWidget": "ExternalProviderRelationEdit",
+                      "viewWidget": "ExternalProviderRelationView"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "ownershipType"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "group",
+                "attrs": {
+                  "name": "status",
+                  "label": "Connection status",
+                  "className": "col-12 sm:col-12 md:col-6 lg:col-6"
+                },
+                "children": [
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "status",
+                      "editWidget": "ExternalConnectionStatusView",
+                      "viewWidget": "ExternalConnectionStatusView"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "externalAccountName"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "externalAccountId"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "grantedScopes"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "lastConnectedAt"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "attrs": {
+                      "name": "lastError"
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ]
       }

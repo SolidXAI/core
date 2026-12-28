@@ -6,10 +6,12 @@ import { AgentTool } from '../entities/agent-tool.entity';
 import { AgentRole } from '../entities/agent-role.entity';
 import { AgentSecret } from '../entities/agent-secret.entity';
 import { AgentToolRegistry } from '../entities/agent-tool-registry.entity';
+import { AgentToolCategory } from '../entities/agent-tool-category.entity';
+import { AgentToolGroup } from '../entities/agent-tool-group.entity';
 import { ModuleMetadataSeederService } from './module-metadata-seeder.service';
 
 describe('AgentHub metadata seeding', () => {
-    it('seeds tags, skills, tools, then agents', async () => {
+    it('seeds tags, skills, tools, tool groups, then agents', async () => {
         const seeder = Object.create(ModuleMetadataSeederService.prototype) as any;
         const order: string[] = [];
         seeder.getSeedArray = (records: any[]) => records;
@@ -17,14 +19,15 @@ describe('AgentHub metadata seeding', () => {
         seeder.seedAgentHubTags = async () => { order.push('tags'); return 1; };
         seeder.seedAgentHubSkills = async () => { order.push('skills'); return 1; };
         seeder.seedAgentHubTools = async () => { order.push('tools'); return 1; };
+        seeder.seedAgentHubToolGroups = async () => { order.push('toolGroups'); return 1; };
         seeder.seedAgentHubAgents = async () => { order.push('agents'); return 1; };
 
         await seeder.seedAgentHubRegistries({
             moduleMetadata: { name: 'example' },
-            agenthubTags: [{}], agenthubSkills: [{}], agenthubTools: [{}], agenthubAgents: [{}],
+            agenthubTags: [{}], agenthubSkills: [{}], agenthubTools: [{}], agenthubToolGroups: [{}], agenthubAgents: [{}],
         });
 
-        expect(order).toEqual(['tags', 'skills', 'tools', 'agents']);
+        expect(order).toEqual(['tags', 'skills', 'tools', 'toolGroups', 'agents']);
     });
 
     it('creates tags with their module and links existing tags without replacing their data', async () => {
@@ -126,5 +129,42 @@ describe('AgentHub metadata seeding', () => {
 
         expect(skillLinks).toEqual([{ agentRegistry: agent, agentSkillRegistry: skill, alwaysInclude: false }]);
         expect(toolLinks).toEqual([{ agentRegistry: agent, agentToolRegistry: tool, requiresApproval: true }]);
+    });
+
+    describe('tool groups', () => {
+        const module = { id: 1, name: 'example' };
+        const schema = [{ name: 'url', type: 'shortText', required: true }];
+        const record = { name: 'jira', title: 'Jira', categories: ['Tracking'], configurationSchema: schema, tools: ['search'], moduleUserKey: 'example' };
+
+        async function seed(existing: any, tool: any = { id: 7, name: 'search' }) {
+            const seeder = Object.create(ModuleMetadataSeederService.prototype) as any;
+            const save = jest.fn(async (value: any) => ({ id: 5, ...value }));
+            const linkTool = jest.fn();
+            const repositories = new Map<any, any>([
+                [AgentToolGroup, { findOne: async () => existing, create: (value: any) => value, save }],
+                [AgentToolRegistry, { findOneBy: async () => tool, update: linkTool }],
+                [AgentToolCategory, { findOneBy: async () => null, create: (value: any) => value, save: async (value: any) => value }],
+            ]);
+            seeder.dataSource = { getRepository: (entity: any) => repositories.get(entity) };
+            seeder.getAgentHubSeedModule = async () => module;
+            await seeder.seedAgentHubToolGroups([record], module);
+            return { group: save.mock.calls[0][0], linkTool };
+        }
+
+        it('creates a group with its categories, and links its tools by name', async () => {
+            const { group, linkTool } = await seed(null);
+            expect(group).toEqual({ name: 'jira', title: 'Jira', configurationSchema: JSON.stringify(schema), configured: false,
+                module, categories: [{ name: 'Tracking', module }] });
+            expect(linkTool).toHaveBeenCalledWith(7, { toolGroup: expect.objectContaining({ id: 5, name: 'jira' }) });
+        });
+
+        it('keeps the values saved in this environment', async () => {
+            const saved = { id: 5, name: 'jira', configurationSchema: JSON.stringify(schema), configurationValues: '{"url":"https://acme.test"}', configured: true };
+            expect((await seed(saved)).group).toMatchObject({ id: 5, configurationValues: saved.configurationValues, configured: true });
+        });
+
+        it('stops when a listed tool does not exist', async () => {
+            await expect(seed(null, null)).rejects.toThrow('Cannot link tool group jira: tool search was not found.');
+        });
     });
 });

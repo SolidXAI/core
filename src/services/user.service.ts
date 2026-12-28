@@ -1,3 +1,4 @@
+import { currentExternalActor } from '../helpers/external-connection-permissions';
 import {
   BadRequestException,
   forwardRef,
@@ -576,10 +577,15 @@ export class UserService extends CRUDService<User> {
   }
 
   async checkIfPermissionExists(query: any, activeUser: ActiveUserData) {
-    const matchingPermssions = activeUser.permissions.filter((p) =>
-      query.permissionNames.includes(p),
-    );
-    return matchingPermssions;
+    const external = (p: string) => typeof p === 'string' && (p.startsWith('external-connection:') ||
+      /^ExternalConnection(?:Provider|Execution|Activity)?Controller\./.test(p));
+    const requested = query.permissionNames;
+    if (Array.isArray(requested) && requested.some(external)) {
+      const fresh = await currentExternalActor(this.entityManager, activeUser.sub);
+      return [...new Set([...activeUser.permissions.filter(p => !external(p)), ...fresh.permissions.filter(external)])]
+        .filter(p => requested.includes(p));
+    }
+    return activeUser.permissions.filter(p => requested.includes(p));
   }
 
   async initializeRolesForNewUser(roles: string[], user: User) {

@@ -62,6 +62,12 @@ describe('AgentRegistryService.propose', () => {
         expect(superCreate.mock.calls[1][0]).not.toHaveProperty('proposalSessionId');
     });
 
+    it('uses the module that was chosen', async () => {
+        const { service } = buildService();
+        await service.propose({ title: 'x', moduleUserKey: ' fees ' });
+        expect(superCreate.mock.calls[0][0].moduleUserKey).toBe('fees');
+    });
+
     it('falls back to the default title and name', async () => {
         const { service } = buildService();
         await service.propose({});

@@ -5,6 +5,7 @@ import { DataSource, EntitySubscriberInterface, InsertEvent, RemoveEvent, SoftRe
 import { SOLID_CORE_MODULE_NAME } from 'src/constants';
 import { AgentHubTag } from 'src/entities/agent-hub-tag.entity';
 import { ModuleMetadataHelperService } from 'src/helpers/module-metadata-helper.service';
+import { withMetadataFileLock } from './agenthub-metadata-sync.util';
 
 @Injectable()
 export class AgentHubTagSubscriber implements EntitySubscriberInterface<AgentHubTag> {
@@ -147,64 +148,68 @@ export class AgentHubTagSubscriber implements EntitySubscriberInterface<AgentHub
         if (moduleName === SOLID_CORE_MODULE_NAME) return;
 
         const filePath = await this.moduleMetadataHelperService.getModuleMetadataFilePath(moduleName);
-        let metadata: any;
-        try {
-            this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-            metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
-            this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        } catch (error: any) {
-            this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
-            return;
-        }
-        const tags = Array.isArray(metadata.agenthubTags) ? metadata.agenthubTags : [];
-        const index = tags.findIndex((item: { name: string }) => item.name === tag.name);
-        const entry = { name: tag.name, moduleUserKey: moduleName };
-        if (index === -1) tags.push(entry);
-        else tags[index] = entry;
-        metadata.agenthubTags = tags;
-        this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
-        this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        await withMetadataFileLock(filePath, async () => {
+            let metadata: any;
+            try {
+                this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
+                this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            } catch (error: any) {
+                this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
+                return;
+            }
+            const tags = Array.isArray(metadata.agenthubTags) ? metadata.agenthubTags : [];
+            const index = tags.findIndex((item: { name: string }) => item.name === tag.name);
+            const entry = { name: tag.name, moduleUserKey: moduleName };
+            if (index === -1) tags.push(entry);
+            else tags[index] = entry;
+            metadata.agenthubTags = tags;
+            this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
+            this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        });
     }
 
     private async removeTag(moduleName: string | undefined, name: string): Promise<void> {
         if (!moduleName || moduleName === SOLID_CORE_MODULE_NAME) return;
         const filePath = await this.moduleMetadataHelperService.getModuleMetadataFilePath(moduleName);
-        let metadata: any;
-        try {
-            this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-            metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
-            this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        } catch (error: any) {
-            this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
-            return;
-        }
+        await withMetadataFileLock(filePath, async () => {
+            let metadata: any;
+            try {
+                this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
+                this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            } catch (error: any) {
+                this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
+                return;
+            }
 
-        // --- Tag update: remove the tag entry ---
-        if (!Array.isArray(metadata.agenthubTags)) return;
-        const tags = metadata.agenthubTags.filter((tag: { name?: string }) => tag.name !== name);
-        if (tags.length === metadata.agenthubTags.length) return;
-        metadata.agenthubTags = tags;
+            // --- Tag update: remove the tag entry ---
+            if (!Array.isArray(metadata.agenthubTags)) return;
+            const tags = metadata.agenthubTags.filter((tag: { name?: string }) => tag.name !== name);
+            if (tags.length === metadata.agenthubTags.length) return;
+            metadata.agenthubTags = tags;
 
-        // Agents, skills and tools reference tags by name, so the deleted tag is removed from them in this same write.
+            // Agents, skills and tools reference tags by name, so the deleted tag is removed from them in this same write.
 
-        // --- Agent update: remove the tag from every agent's tags ---
-        for (const agent of Array.isArray(metadata.agenthubAgents) ? metadata.agenthubAgents : []) {
-            if (Array.isArray(agent.tags)) agent.tags = agent.tags.filter((tagName: string) => tagName !== name);
-        }
+            // --- Agent update: remove the tag from every agent's tags ---
+            for (const agent of Array.isArray(metadata.agenthubAgents) ? metadata.agenthubAgents : []) {
+                if (Array.isArray(agent.tags)) agent.tags = agent.tags.filter((tagName: string) => tagName !== name);
+            }
 
-        // --- Skill update: remove the tag from every skill's tags ---
-        for (const skill of Array.isArray(metadata.agenthubSkills) ? metadata.agenthubSkills : []) {
-            if (Array.isArray(skill.tags)) skill.tags = skill.tags.filter((tagName: string) => tagName !== name);
-        }
+            // --- Skill update: remove the tag from every skill's tags ---
+            for (const skill of Array.isArray(metadata.agenthubSkills) ? metadata.agenthubSkills : []) {
+                if (Array.isArray(skill.tags)) skill.tags = skill.tags.filter((tagName: string) => tagName !== name);
+            }
 
-        // --- Tool update: remove the tag from every tool's tags ---
-        for (const tool of Array.isArray(metadata.agenthubTools) ? metadata.agenthubTools : []) {
-            if (Array.isArray(tool.tags)) tool.tags = tool.tags.filter((tagName: string) => tagName !== name);
-        }
+            // --- Tool update: remove the tag from every tool's tags ---
+            for (const tool of Array.isArray(metadata.agenthubTools) ? metadata.agenthubTools : []) {
+                if (Array.isArray(tool.tags)) tool.tags = tool.tags.filter((tagName: string) => tagName !== name);
+            }
 
-        this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
-        this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
+            this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        });
     }
 }

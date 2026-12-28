@@ -47,6 +47,11 @@ export class CreateAgentToolRegistryDto {
     lastLoadError: string;
 
     @IsOptional()
+    @IsString()
+    @ApiProperty({ required: false, nullable: true, description: "Agent chat session in which SolidX Native drafted this tool." })
+    proposalSessionId?: string | null;
+
+    @IsOptional()
     @IsInt()
     @ApiProperty({ required: false })
     moduleId: number;
@@ -55,6 +60,16 @@ export class CreateAgentToolRegistryDto {
     @IsOptional()
     @ApiProperty({ required: false })
     moduleUserKey: string;
+
+    @IsOptional()
+    @IsInt()
+    @ApiProperty({ required: false })
+    toolGroupId: number;
+
+    @IsOptional()
+    @IsString()
+    @ApiProperty({ required: false })
+    toolGroupUserKey: string;
 
     @IsOptional()
     @ApiProperty({ required: false })

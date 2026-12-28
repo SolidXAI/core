@@ -3,7 +3,22 @@ import * as fs from 'fs/promises';
 import { SOLID_CORE_MODULE_NAME } from 'src/constants';
 import { ModuleMetadataHelperService } from 'src/helpers/module-metadata-helper.service';
 
-const metadataUpdateQueues = new Map<string, Promise<void>>();
+const metadataFileQueues = new Map<string, Promise<unknown>>();
+
+/**
+ * Runs `work` once every earlier work on this file is done. Each change reads, edits and rewrites the whole
+ * file, so changes that overlap lose each other's edits or leave broken JSON behind. Do not nest calls for one file.
+ */
+export async function withMetadataFileLock<T>(filePath: string, work: () => Promise<T>): Promise<T> {
+    const previous = metadataFileQueues.get(filePath) ?? Promise.resolve();
+    const current = previous.catch(() => undefined).then(work);
+    metadataFileQueues.set(filePath, current);
+    try {
+        return await current;
+    } finally {
+        if (metadataFileQueues.get(filePath) === current) metadataFileQueues.delete(filePath);
+    }
+}
 
 export async function updateModuleMetadataJson(
     moduleName: string | undefined,
@@ -14,8 +29,7 @@ export async function updateModuleMetadataJson(
     if (!moduleName || moduleName === SOLID_CORE_MODULE_NAME) return;
 
     const filePath = await helper.getModuleMetadataFilePath(moduleName);
-    const previous = metadataUpdateQueues.get(filePath) ?? Promise.resolve();
-    const current = previous.catch(() => undefined).then(async () => {
+    await withMetadataFileLock(filePath, async () => {
         try {
             await fs.access(filePath);
         } catch {
@@ -27,12 +41,6 @@ export async function updateModuleMetadataJson(
         if (!metadata) throw new Error(`Module metadata could not be read: ${filePath}`);
         if (update(metadata)) await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
     });
-    metadataUpdateQueues.set(filePath, current);
-    try {
-        await current;
-    } finally {
-        if (metadataUpdateQueues.get(filePath) === current) metadataUpdateQueues.delete(filePath);
-    }
 }
 
 export async function syncEntityTagsToModuleMetadataJson(

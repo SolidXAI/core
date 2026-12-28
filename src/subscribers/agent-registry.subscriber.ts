@@ -9,6 +9,7 @@ import { AgentTool } from 'src/entities/agent-tool.entity';
 import { AgentSecret } from 'src/entities/agent-secret.entity';
 import { AgentRole } from 'src/entities/agent-role.entity';
 import { ModuleMetadataHelperService } from 'src/helpers/module-metadata-helper.service';
+import { withMetadataFileLock } from './agenthub-metadata-sync.util';
 
 @Injectable()
 export class AgentRegistrySubscriber implements EntitySubscriberInterface<AgentRegistry> {
@@ -153,72 +154,76 @@ export class AgentRegistrySubscriber implements EntitySubscriberInterface<AgentR
         if (moduleName === SOLID_CORE_MODULE_NAME) return;
 
         const filePath = await this.moduleMetadataHelperService.getModuleMetadataFilePath(moduleName);
-        let metadata: any;
-        try {
-            this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-            metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
-            this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        } catch (error: any) {
-            this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
-            return;
-        }
-        const agents = Array.isArray(metadata.agenthubAgents) ? metadata.agenthubAgents : [];
-        const index = agents.findIndex((item: { name: string }) => item.name === agent.name);
-        const existingEntry = index === -1 ? {} : agents[index];
-        delete existingEntry.status;
-        const entry = {
-            ...existingEntry,
-            name: agent.name,
-            title: agent.title,
-            description: agent.description,
-            iconName: agent.iconName,
-            systemPrompt: agent.systemPrompt,
-            requiredInputs: agent.requiredInputs,
-            reasoningModelKey: agent.reasoningModelKey,
-            fastModelKey: agent.fastModelKey,
-            temperatureReasoningModel: agent.temperatureReasoningModel == null ? null : Number(agent.temperatureReasoningModel),
-            topPReasoningModel: agent.topPReasoningModel == null ? null : Number(agent.topPReasoningModel),
-            reasoningEffortReasoningModel: agent.reasoningEffortReasoningModel ?? null,
-            temperatureFastModel: agent.temperatureFastModel == null ? null : Number(agent.temperatureFastModel),
-            topPFastModel: agent.topPFastModel == null ? null : Number(agent.topPFastModel),
-            reasoningEffortFastModel: agent.reasoningEffortFastModel ?? null,
-            stepLimit: agent.stepLimit,
-            turnStepLimit: agent.turnStepLimit,
-            costLimit: Number(agent.costLimit),
-            tags: (agent.tags ?? []).map((tag) => tag.name).sort(),
-            agentSkills: this.getAgentSkills(agent.agentSkills ?? []),
-            agentTools: this.getAgentTools(agent.agentTools ?? []),
-            agentSecrets: this.getAgentSecrets(agent.agentSecrets ?? []),
-            agentRoles: this.getAgentRoles(agent.agentRoles ?? []),
-            moduleUserKey: moduleName,
-        };
-        if (index === -1) agents.push(entry);
-        else agents[index] = entry;
-        metadata.agenthubAgents = agents;
-        this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
-        this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        await withMetadataFileLock(filePath, async () => {
+            let metadata: any;
+            try {
+                this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
+                this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            } catch (error: any) {
+                this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
+                return;
+            }
+            const agents = Array.isArray(metadata.agenthubAgents) ? metadata.agenthubAgents : [];
+            const index = agents.findIndex((item: { name: string }) => item.name === agent.name);
+            const existingEntry = index === -1 ? {} : agents[index];
+            delete existingEntry.status;
+            const entry = {
+                ...existingEntry,
+                name: agent.name,
+                title: agent.title,
+                description: agent.description,
+                iconName: agent.iconName,
+                systemPrompt: agent.systemPrompt,
+                requiredInputs: agent.requiredInputs,
+                reasoningModelKey: agent.reasoningModelKey,
+                fastModelKey: agent.fastModelKey,
+                temperatureReasoningModel: agent.temperatureReasoningModel == null ? null : Number(agent.temperatureReasoningModel),
+                topPReasoningModel: agent.topPReasoningModel == null ? null : Number(agent.topPReasoningModel),
+                reasoningEffortReasoningModel: agent.reasoningEffortReasoningModel ?? null,
+                temperatureFastModel: agent.temperatureFastModel == null ? null : Number(agent.temperatureFastModel),
+                topPFastModel: agent.topPFastModel == null ? null : Number(agent.topPFastModel),
+                reasoningEffortFastModel: agent.reasoningEffortFastModel ?? null,
+                stepLimit: agent.stepLimit,
+                turnStepLimit: agent.turnStepLimit,
+                costLimit: Number(agent.costLimit),
+                tags: (agent.tags ?? []).map((tag) => tag.name).sort(),
+                agentSkills: this.getAgentSkills(agent.agentSkills ?? []),
+                agentTools: this.getAgentTools(agent.agentTools ?? []),
+                agentSecrets: this.getAgentSecrets(agent.agentSecrets ?? []),
+                agentRoles: this.getAgentRoles(agent.agentRoles ?? []),
+                moduleUserKey: moduleName,
+            };
+            if (index === -1) agents.push(entry);
+            else agents[index] = entry;
+            metadata.agenthubAgents = agents;
+            this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
+            this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        });
     }
 
     private async removeAgent(moduleName: string | undefined, name: string): Promise<void> {
         if (!moduleName || moduleName === SOLID_CORE_MODULE_NAME) return;
         const filePath = await this.moduleMetadataHelperService.getModuleMetadataFilePath(moduleName);
-        let metadata: any;
-        try {
-            this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-            metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
-            this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        } catch (error: any) {
-            this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
-            return;
-        }
-        if (!Array.isArray(metadata.agenthubAgents)) return;
-        const agents = metadata.agenthubAgents.filter((agent: { name?: string }) => agent.name !== name);
-        if (agents.length === metadata.agenthubAgents.length) return;
-        metadata.agenthubAgents = agents;
-        this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
-        this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        await withMetadataFileLock(filePath, async () => {
+            let metadata: any;
+            try {
+                this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
+                this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            } catch (error: any) {
+                this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
+                return;
+            }
+            if (!Array.isArray(metadata.agenthubAgents)) return;
+            const agents = metadata.agenthubAgents.filter((agent: { name?: string }) => agent.name !== name);
+            if (agents.length === metadata.agenthubAgents.length) return;
+            metadata.agenthubAgents = agents;
+            this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
+            this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        });
     }
 
     async writeAgentSkillsToMetadata(agentId: number, manager: EntityManager): Promise<void> {
@@ -286,22 +291,24 @@ export class AgentRegistrySubscriber implements EntitySubscriberInterface<AgentR
         if (!agent?.module?.name || agent.module.name === SOLID_CORE_MODULE_NAME) return;
 
         const filePath = await this.moduleMetadataHelperService.getModuleMetadataFilePath(agent.module.name);
-        let metadata: any;
-        try {
-            this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-            metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
-            this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        } catch (error: any) {
-            this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
-            return;
-        }
-        if (!Array.isArray(metadata.agenthubAgents)) return;
-        const entry = metadata.agenthubAgents.find((item: { name: string }) => item.name === agent.name);
-        if (!entry) return;
-        entry[key] = links;
-        this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
-        this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        await withMetadataFileLock(filePath, async () => {
+            let metadata: any;
+            try {
+                this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
+                this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            } catch (error: any) {
+                this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
+                return;
+            }
+            if (!Array.isArray(metadata.agenthubAgents)) return;
+            const entry = metadata.agenthubAgents.find((item: { name: string }) => item.name === agent.name);
+            if (!entry) return;
+            entry[key] = links;
+            this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
+            this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        });
     }
 
     private getAgentSkills(links: AgentSkill[]) {

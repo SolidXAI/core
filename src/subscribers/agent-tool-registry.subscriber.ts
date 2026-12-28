@@ -8,17 +8,20 @@ import { AgentToolRegistry } from 'src/entities/agent-tool-registry.entity';
 import { ModuleMetadataHelperService } from 'src/helpers/module-metadata-helper.service';
 import { AgentTool } from 'src/entities/agent-tool.entity';
 import { AgentRegistrySubscriber } from './agent-registry.subscriber';
+import { AgentToolGroupSubscriber } from './agent-tool-group.subscriber';
+import { withMetadataFileLock } from './agenthub-metadata-sync.util';
 
 @Injectable()
 export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<AgentToolRegistry> {
     private readonly logger = new Logger(AgentToolRegistrySubscriber.name);
-    private readonly previousTools = new Map<number, { name: string; moduleName?: string }>();
-    private readonly deletedTools = new Map<number, { name: string; moduleName?: string; agentIds: number[] }>();
+    private readonly previousTools = new Map<number, { name: string; moduleName?: string; groupId?: number }>();
+    private readonly deletedTools = new Map<number, { name: string; moduleName?: string; groupId?: number; agentIds: number[] }>();
 
     constructor(
         @InjectDataSource() private readonly dataSource: DataSource,
         private readonly moduleMetadataHelperService: ModuleMetadataHelperService,
         private readonly agentRegistrySubscriber: AgentRegistrySubscriber,
+        private readonly agentToolGroupSubscriber: AgentToolGroupSubscriber,
     ) {
         this.dataSource.subscribers.push(this);
     }
@@ -34,7 +37,9 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
         }
 
         const tool = await this.getTool(event.manager, event.entity?.id);
-        if (tool && !tool.deletedAt) await this.writeTool(tool);
+        if (!tool || tool.deletedAt) return;
+        await this.writeTool(tool);
+        if (tool.toolGroup) await this.agentToolGroupSubscriber.writeGroupToMetadata(tool.toolGroup.id, event.manager);
     }
 
     async beforeUpdate(event: UpdateEvent<AgentToolRegistry>): Promise<void> {
@@ -47,10 +52,10 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
         if (!id) return;
         const tool = await event.manager.getRepository(AgentToolRegistry).findOne({
             where: { id },
-            relations: { module: true },
+            relations: { module: true, toolGroup: true },
             withDeleted: true,
         });
-        if (tool) this.previousTools.set(id, { name: tool.name, moduleName: tool.module?.name });
+        if (tool) this.previousTools.set(id, { name: tool.name, moduleName: tool.module?.name, groupId: tool.toolGroup?.id });
     }
 
     async afterUpdate(event: UpdateEvent<AgentToolRegistry>): Promise<void> {
@@ -74,6 +79,13 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
 
         if (previous && (previous.name !== tool.name || previous.moduleName !== tool.module?.name)) {
             await this.removeTool(previous.moduleName, previous.name);
+        }
+
+        // --- Group update: rewrite the tool list of the group it is in, and of the one it left ---
+        if (previous && (previous.name !== tool.name || previous.moduleName !== tool.module?.name || previous.groupId !== tool.toolGroup?.id)) {
+            for (const groupId of new Set([previous.groupId, tool.toolGroup?.id])) {
+                if (groupId) await this.agentToolGroupSubscriber.writeGroupToMetadata(groupId, event.manager);
+            }
         }
     }
 
@@ -117,7 +129,7 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
         if (!id) return null;
         return manager.getRepository(AgentToolRegistry).findOne({
             where: { id },
-            relations: { module: true, tags: true },
+            relations: { module: true, tags: true, toolGroup: true },
             withDeleted: true,
         });
     }
@@ -126,7 +138,7 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
         if (!id) return;
         const tool = await manager.getRepository(AgentToolRegistry).findOne({
             where: { id },
-            relations: { module: true },
+            relations: { module: true, toolGroup: true },
         });
         if (!tool) return;
 
@@ -138,6 +150,7 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
         this.deletedTools.set(id, {
             name: tool.name,
             moduleName: tool.module?.name,
+            groupId: tool.toolGroup?.id,
             agentIds: links.map((link) => link.agentRegistry.id),
         });
     }
@@ -151,6 +164,9 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
         // --- Tool update: remove the tool entry ---
         await this.removeTool(tool.moduleName, tool.name);
 
+        // --- Group update: rewrite the tool list of its group ---
+        if (tool.groupId) await this.agentToolGroupSubscriber.writeGroupToMetadata(tool.groupId, manager);
+
         // --- Agent update: rewrite the tool list of every agent that used it (one at a time) ---
         for (const agentId of tool.agentIds) {
             await this.agentRegistrySubscriber.writeAgentToolsToMetadata(agentId, manager);
@@ -163,60 +179,64 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
         if (moduleName === SOLID_CORE_MODULE_NAME) return;
 
         const filePath = await this.moduleMetadataHelperService.getModuleMetadataFilePath(moduleName);
-        let metadata: any;
-        try {
-            this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-            metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
-            this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        } catch (error: any) {
-            this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
-            return;
-        }
-        const tools = Array.isArray(metadata.agenthubTools) ? metadata.agenthubTools : [];
-        const index = tools.findIndex((item: { name: string }) => item.name === tool.name);
-        const moduleRoot = path.dirname(path.dirname(filePath));
-        const sourceDirectory = path.join(moduleRoot, 'agent-hub', 'tools');
-        await fs.mkdir(sourceDirectory, { recursive: true });
-        await fs.writeFile(path.join(sourceDirectory, `${tool.name}.py`), tool.sourceCode ?? '');
-        const entry = {
-            name: tool.name,
-            type: tool.type,
-            iconName: tool.iconName,
-            description: tool.description,
-            checksum: tool.checksum,
-            status: tool.status,
-            tags: (tool.tags ?? []).map((tag) => tag.name).sort(),
-            moduleUserKey: moduleName,
-        };
-        if (index === -1) tools.push(entry);
-        else tools[index] = entry;
-        metadata.agenthubTools = tools;
-        this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
-        this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        await withMetadataFileLock(filePath, async () => {
+            let metadata: any;
+            try {
+                this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
+                this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            } catch (error: any) {
+                this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
+                return;
+            }
+            const tools = Array.isArray(metadata.agenthubTools) ? metadata.agenthubTools : [];
+            const index = tools.findIndex((item: { name: string }) => item.name === tool.name);
+            const moduleRoot = path.dirname(path.dirname(filePath));
+            const sourceDirectory = path.join(moduleRoot, 'agent-hub', 'tools');
+            await fs.mkdir(sourceDirectory, { recursive: true });
+            await fs.writeFile(path.join(sourceDirectory, `${tool.name}.py`), tool.sourceCode ?? '');
+            const entry = {
+                name: tool.name,
+                type: tool.type,
+                iconName: tool.iconName,
+                description: tool.description,
+                checksum: tool.checksum,
+                status: tool.status,
+                tags: (tool.tags ?? []).map((tag) => tag.name).sort(),
+                moduleUserKey: moduleName,
+            };
+            if (index === -1) tools.push(entry);
+            else tools[index] = entry;
+            metadata.agenthubTools = tools;
+            this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
+            this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        });
     }
 
     private async removeTool(moduleName: string | undefined, name: string): Promise<void> {
         if (!moduleName || moduleName === SOLID_CORE_MODULE_NAME) return;
         const filePath = await this.moduleMetadataHelperService.getModuleMetadataFilePath(moduleName);
-        const moduleRoot = path.dirname(path.dirname(filePath));
-        let metadata: any;
-        try {
-            this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-            metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
-            this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        } catch (error: any) {
-            this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
-        }
-        if (Array.isArray(metadata?.agenthubTools)) {
-            const tools = metadata.agenthubTools.filter((tool: { name?: string }) => tool.name !== name);
-            if (tools.length !== metadata.agenthubTools.length) {
-                metadata.agenthubTools = tools;
-                this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-                await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
-                this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        await withMetadataFileLock(filePath, async () => {
+            const moduleRoot = path.dirname(path.dirname(filePath));
+            let metadata: any;
+            try {
+                this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
+                this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            } catch (error: any) {
+                this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
             }
-        }
-        await fs.rm(path.join(moduleRoot, 'agent-hub', 'tools', `${name}.py`), { force: true });
+            if (Array.isArray(metadata?.agenthubTools)) {
+                const tools = metadata.agenthubTools.filter((tool: { name?: string }) => tool.name !== name);
+                if (tools.length !== metadata.agenthubTools.length) {
+                    metadata.agenthubTools = tools;
+                    this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                    await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
+                    this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                }
+            }
+            await fs.rm(path.join(moduleRoot, 'agent-hub', 'tools', `${name}.py`), { force: true });
+        });
     }
 }

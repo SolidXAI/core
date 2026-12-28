@@ -10,6 +10,12 @@ import { Observable } from 'rxjs';
 import { tap, catchError } from 'rxjs/operators';
 import { WINSTON_MODULE_NEST_PROVIDER, WINSTON_MODULE_PROVIDER } from 'nest-winston';
 
+/** OAuth authorization codes and state must never be written to application logs. */
+export function safeExternalConnectionUrl(url?: string): string | undefined {
+    return url && /(?:^|\/)external-connection\/oauth\/callback(?:\/|\?|$)/.test(url)
+        ? url.split('?')[0] : url;
+}
+
 export const HttpStatusCodeMessages = {
     100: "Continue",
     101: "Switching Protocols",
@@ -83,7 +89,8 @@ export class LoggingInterceptor implements NestInterceptor {
     intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
         const req = context.switchToHttp().getRequest();
         const res = context.switchToHttp().getResponse();
-        const { method, url } = req;
+        const { method } = req;
+        const url = safeExternalConnectionUrl(req.url);
         const startTime = Date.now();
 
         // We will capture any error that occurs in the request lifecycle.

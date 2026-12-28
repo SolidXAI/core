@@ -8,7 +8,7 @@ import {
     HttpException,
 } from '@nestjs/common';
 import { Response, Request } from 'express';
-import { HttpStatusCodeMessages } from '../interceptors/logging.interceptor';
+import { HttpStatusCodeMessages, safeExternalConnectionUrl } from '../interceptors/logging.interceptor';
 import { ErrorMapperService } from 'src/helpers/error-mapper.service';
 import { ErrorCode } from 'src/interfaces';
 
@@ -49,7 +49,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
         // Logging
         this.logger.error(
-            `[${status} ${HttpStatusCodeMessages[status] || 'Internal Server Error'}] ${request?.method} ${request?.url} - ${exception?.message || message} [code=${code}]`,
+            `[${status} ${HttpStatusCodeMessages[status] || 'Internal Server Error'}] ${request?.method} ${safeExternalConnectionUrl(request?.url)} - ${exception?.message || message} [code=${code}]`,
         );
         if (exception?.stack) {
             this.logger.error(exception.stack);

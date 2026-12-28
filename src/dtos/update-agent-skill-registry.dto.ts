@@ -39,6 +39,11 @@ export class UpdateAgentSkillRegistryDto {
     body: string;
 
     @IsOptional()
+    @IsString()
+    @ApiProperty({ required: false, nullable: true, description: "Agent chat session in which SolidX Native drafted this skill." })
+    proposalSessionId?: string | null;
+
+    @IsOptional()
     @IsInt()
     @ApiProperty({ required: false })
     moduleId: number;

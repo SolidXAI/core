@@ -412,6 +412,7 @@ import { SecurityRuleSubscriber } from './subscribers/security-rule.subscriber';
 import { ViewMetadataSubsciber } from './subscribers/view-metadata.subscriber';
 import { AgentRegistrySubscriber } from './subscribers/agent-registry.subscriber';
 import { AgentToolRegistrySubscriber } from './subscribers/agent-tool-registry.subscriber';
+import { AgentToolGroupSubscriber } from './subscribers/agent-tool-group.subscriber';
 import { AgentSkillRegistrySubscriber } from './subscribers/agent-skill-registry.subscriber';
 import { AgentHubTagSubscriber } from './subscribers/agent-hub-tag.subscriber';
 import { AgentSkillSubscriber } from './subscribers/agent-skill.subscriber';
@@ -510,6 +511,8 @@ import { AgentRegistry } from "./entities/agent-registry.entity";
 import { AgentToolRegistry } from "./entities/agent-tool-registry.entity";
 import { AgentSkillRegistry } from "./entities/agent-skill-registry.entity";
 import { AgentHubTag } from "./entities/agent-hub-tag.entity";
+import { AgentToolCategory } from "./entities/agent-tool-category.entity";
+import { AgentToolGroup } from "./entities/agent-tool-group.entity";
 import { AgentTool } from "./entities/agent-tool.entity";
 import { AgentSkill } from "./entities/agent-skill.entity";
 import { AgentSecret } from "./entities/agent-secret.entity";
@@ -532,6 +535,8 @@ import { AdminEmbedController } from './controllers/admin-embed.controller';
 import { AgentToolRegistryController } from "./controllers/agent-tool-registry.controller";
 import { AgentSkillRegistryController } from "./controllers/agent-skill-registry.controller";
 import { AgentHubTagController } from "./controllers/agent-hub-tag.controller";
+import { AgentToolCategoryController } from "./controllers/agent-tool-category.controller";
+import { AgentToolGroupController } from "./controllers/agent-tool-group.controller";
 import { AgentToolController } from "./controllers/agent-tool.controller";
 import { AgentSkillController } from "./controllers/agent-skill.controller";
 import { AgentRoleController } from "./controllers/agent-role.controller";
@@ -567,6 +572,8 @@ import { AgentSkillRepository } from "./repository/agent-skill.repository";
 import { AgentToolRepository } from "./repository/agent-tool.repository";
 import { AgentSkillRegistryRepository } from "./repository/agent-skill-registry.repository";
 import { AgentHubTagRepository } from "./repository/agent-hub-tag.repository";
+import { AgentToolCategoryRepository } from "./repository/agent-tool-category.repository";
+import { AgentToolGroupRepository } from "./repository/agent-tool-group.repository";
 import { AgentToolRegistryRepository } from "./repository/agent-tool-registry.repository";
 import { AgentSessionService } from "./services/agent-session.service";
 import { AgentJobService } from "./services/agent-job.service";
@@ -579,12 +586,35 @@ import { AgentSkillService } from "./services/agent-skill.service";
 import { AgentToolService } from "./services/agent-tool.service";
 import { AgentSkillRegistryService } from "./services/agent-skill-registry.service";
 import { AgentHubTagService } from "./services/agent-hub-tag.service";
+import { AgentToolCategoryService } from "./services/agent-tool-category.service";
+import { AgentToolGroupService } from "./services/agent-tool-group.service";
 import { AgentToolRegistryService } from "./services/agent-tool-registry.service";
+
+import { ExternalConnectionAccessGuard } from './guards/external-connection-access.guard';
+import { ExternalConnectionActivity } from './entities/external-connection-activity.entity';
+import { ExternalConnectionExecutionService } from './services/external-connection-execution.service';
+import { ExternalConnectionActivityService } from './services/external-connection-activity.service';
+import { ExternalConnectionExecutionController } from './controllers/external-connection-execution.controller';
+import { ExternalConnectionActivityController } from './controllers/external-connection-activity.controller';
+import { ExternalConnectionProvider } from './entities/external-connection-provider.entity';
+import { ExternalConnection } from './entities/external-connection.entity';
+import { ExternalConnectionCredential } from './entities/external-connection-credential.entity';
+import { ExternalConnectionState } from './entities/external-connection-state.entity';
+import { ExternalConnectionController } from './controllers/external-connection.controller';
+import { ExternalConnectionProviderController } from './controllers/external-connection-provider.controller';
+import { ExternalConnectionService } from './services/external-connection.service';
+import { OAuth2AuthenticationAdapter } from './adapters/external-authentication/oauth2-authentication.adapter';
+import { ExternalAuthenticationAdapterFactory } from './factories/external-authentication-adapter.factory';
 
 @Global()
 @Module({
   imports: [
     TypeOrmModule.forFeature([
+      ExternalConnectionActivity,
+      ExternalConnectionProvider,
+      ExternalConnection,
+      ExternalConnectionCredential,
+      ExternalConnectionState,
       ActionMetadata,
       ChatterMessage,
       ChatterMessageDetails,
@@ -636,6 +666,8 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
       AgentToolRegistry,
       AgentSkillRegistry,
       AgentHubTag,
+      AgentToolCategory,
+      AgentToolGroup,
       AgentTool,
       AgentSkill,
       AgentRole,
@@ -682,6 +714,10 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     TypeOrmModule.forFeature([DashboardUserLayout]),
   ],
   controllers: [
+    ExternalConnectionExecutionController,
+    ExternalConnectionActivityController,
+    ExternalConnectionProviderController,
+    ExternalConnectionController,
     MediaMigrationController,
     ActionMetadataController,
     AuthenticationController,
@@ -754,6 +790,8 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     AgentToolRegistryController,
     AgentSkillRegistryController,
     AgentHubTagController,
+    AgentToolCategoryController,
+    AgentToolGroupController,
     AgentToolController,
     AgentSkillController,
     AgentRoleController,
@@ -769,6 +807,12 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     AgentConfigVersionController
   ],
   providers: [
+    ExternalConnectionAccessGuard,
+    ExternalConnectionExecutionService,
+    ExternalConnectionActivityService,
+    ExternalConnectionService,
+    OAuth2AuthenticationAdapter,
+    ExternalAuthenticationAdapterFactory,
     {
       provide: APP_INTERCEPTOR,
       useClass: LoggingInterceptor,
@@ -1016,6 +1060,7 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     ViewMetadataSubsciber,
     AgentRegistrySubscriber,
     AgentToolRegistrySubscriber,
+    AgentToolGroupSubscriber,
     AgentSkillRegistrySubscriber,
     AgentHubTagSubscriber,
     AgentSkillSubscriber,
@@ -1162,7 +1207,11 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     AgentSkillRegistryService,
     AgentSkillRegistryRepository,
     AgentHubTagService,
+    AgentToolCategoryService,
+    AgentToolGroupService,
     AgentHubTagRepository,
+    AgentToolCategoryRepository,
+    AgentToolGroupRepository,
     AgentToolService,
     AgentToolRepository,
     AgentSkillService,
@@ -1192,6 +1241,9 @@ import { AgentToolRegistryService } from "./services/agent-tool-registry.service
     AgentConfigVersionRepository
   ],
   exports: [
+    ExternalConnectionExecutionService,
+    ExternalConnectionActivityService,
+    ExternalConnectionService,
     // Exported for DI, not merely re-exported from index.ts: a consuming
     // project composing its own logout has to be able to inject this.
     AccessTokenDenylistService,

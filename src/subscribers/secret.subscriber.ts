@@ -7,6 +7,7 @@ import { Secret } from 'src/entities/secret.entity';
 import { ModuleMetadataHelperService } from 'src/helpers/module-metadata-helper.service';
 import { AgentSecret } from 'src/entities/agent-secret.entity';
 import { AgentRegistrySubscriber } from './agent-registry.subscriber';
+import { withMetadataFileLock } from './agenthub-metadata-sync.util';
 
 @Injectable()
 export class SecretSubscriber implements EntitySubscriberInterface<Secret> {
@@ -142,51 +143,55 @@ export class SecretSubscriber implements EntitySubscriberInterface<Secret> {
         const moduleName = secret.module?.name;
         if (!moduleName || moduleName === SOLID_CORE_MODULE_NAME) return;
         const filePath = await this.helper.getModuleMetadataFilePath(moduleName);
-        let metadata: any;
-        try {
-            this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-            metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
-            this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        } catch (error: any) {
-            this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
-            return;
-        }
-        if (!Array.isArray(metadata.secrets)) metadata.secrets = [];
-        const values = {
-            key: secret.key, displayName: secret.displayName, description: secret.description,
-            redact: secret.redact, valueType: secret.valueType, status: secret.status,
-            // lastRotatedAt: secret.lastRotatedAt, lastAccessedAt: secret.lastAccessedAt,
-            moduleUserKey: moduleName,
-        };
-        const index = metadata.secrets.findIndex((item: { key?: string }) => item.key === secret.key);
-        if (index < 0) metadata.secrets.push(values);
-        else {
-            delete metadata.secrets[index].value;
-            metadata.secrets[index] = { ...metadata.secrets[index], ...values };
-        }
-        this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
-        this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        await withMetadataFileLock(filePath, async () => {
+            let metadata: any;
+            try {
+                this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
+                this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            } catch (error: any) {
+                this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
+                return;
+            }
+            if (!Array.isArray(metadata.secrets)) metadata.secrets = [];
+            const values = {
+                key: secret.key, displayName: secret.displayName, description: secret.description,
+                redact: secret.redact, valueType: secret.valueType, status: secret.status,
+                // lastRotatedAt: secret.lastRotatedAt, lastAccessedAt: secret.lastAccessedAt,
+                moduleUserKey: moduleName,
+            };
+            const index = metadata.secrets.findIndex((item: { key?: string }) => item.key === secret.key);
+            if (index < 0) metadata.secrets.push(values);
+            else {
+                delete metadata.secrets[index].value;
+                metadata.secrets[index] = { ...metadata.secrets[index], ...values };
+            }
+            this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
+            this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        });
     }
 
     private async removeSecret(moduleName: string | undefined, key: string): Promise<void> {
         if (!moduleName || moduleName === SOLID_CORE_MODULE_NAME) return;
         const filePath = await this.helper.getModuleMetadataFilePath(moduleName);
-        let metadata: any;
-        try {
-            this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-            metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
-            this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        } catch (error: any) {
-            this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
-            return;
-        }
-        if (!Array.isArray(metadata.secrets)) return;
-        const entries = metadata.secrets.filter((item: { key?: string }) => item.key !== key);
-        if (entries.length === metadata.secrets.length) return;
-        metadata.secrets = entries;
-        this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
-        await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
-        this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        await withMetadataFileLock(filePath, async () => {
+            let metadata: any;
+            try {
+                this.logger.warn(`METADATA READ START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+                metadata = JSON.parse(await fs.readFile(filePath, 'utf8'));
+                this.logger.warn(`METADATA READ END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            } catch (error: any) {
+                this.logger.error(`Failed to read module metadata at ${filePath}: ${error?.message ?? error}`);
+                return;
+            }
+            if (!Array.isArray(metadata.secrets)) return;
+            const entries = metadata.secrets.filter((item: { key?: string }) => item.key !== key);
+            if (entries.length === metadata.secrets.length) return;
+            metadata.secrets = entries;
+            this.logger.warn(`METADATA WRITE START pid=${process.pid} at=${Date.now()} path=${filePath}`);
+            await fs.writeFile(filePath, JSON.stringify(metadata, null, 2));
+            this.logger.warn(`METADATA WRITE END pid=${process.pid} at=${Date.now()} path=${filePath}`);
+        });
     }
 }
