@@ -8848,7 +8848,7 @@
           {
             "name": "proposalSessionId",
             "displayName": "Proposal Session ID",
-            "description": "Agent chat session in which SolidX Native works on this group.",
+            "description": "Agent chat session in which Ozzy works on this group.",
             "type": "shortText",
             "ormType": "varchar",
             "isSystem": true,
@@ -9791,7 +9791,7 @@
           {
             "name": "proposalSessionId",
             "displayName": "Proposal Session ID",
-            "description": "Agent chat session in which SolidX Native proposed this agent.",
+            "description": "Agent chat session in which Ozzy proposed this agent.",
             "type": "shortText",
             "ormType": "varchar",
             "isSystem": true,
@@ -10007,7 +10007,7 @@
           {
             "name": "proposalSessionId",
             "displayName": "Proposal Session ID",
-            "description": "Agent chat session in which SolidX Native drafted this tool.",
+            "description": "Agent chat session in which Ozzy drafted this tool.",
             "type": "shortText",
             "ormType": "varchar",
             "isSystem": true,
@@ -10233,7 +10233,7 @@
           {
             "name": "proposalSessionId",
             "displayName": "Proposal Session ID",
-            "description": "Agent chat session in which SolidX Native drafted this skill.",
+            "description": "Agent chat session in which Ozzy drafted this skill.",
             "type": "shortText",
             "ormType": "varchar",
             "isSystem": true,

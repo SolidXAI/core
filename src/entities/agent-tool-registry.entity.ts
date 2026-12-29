@@ -32,7 +32,7 @@ export class AgentToolRegistry extends CommonEntity {
     @Column({ type: "text", nullable: true })
     lastLoadError: string;
 
-    /** Agent chat session in which SolidX Native drafted this tool; lets the UI reopen that chat. */
+    /** Agent chat session in which Ozzy drafted this tool; lets the UI reopen that chat. */
     @Column({ type: "varchar", nullable: true })
     proposalSessionId: string | null;
 

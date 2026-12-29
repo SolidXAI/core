@@ -48,7 +48,7 @@ export class CreateAgentToolRegistryDto {
 
     @IsOptional()
     @IsString()
-    @ApiProperty({ required: false, nullable: true, description: "Agent chat session in which SolidX Native drafted this tool." })
+    @ApiProperty({ required: false, nullable: true, description: "Agent chat session in which Ozzy drafted this tool." })
     proposalSessionId?: string | null;
 
     @IsOptional()

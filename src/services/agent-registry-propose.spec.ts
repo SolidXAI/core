@@ -75,11 +75,11 @@ describe('AgentRegistryService.propose', () => {
     });
 
     it('adds a suffix when the name is taken and avoids reserved names', async () => {
-        const { service } = buildService(aiSettings, ['invoice-triage', 'invoice-triage-2', 'solidx-native-agent']);
+        const { service } = buildService(aiSettings, ['invoice-triage', 'invoice-triage-2', 'ozzy-agent']);
         await service.propose({ title: 'Invoice Triage!' });
-        await service.propose({ name: 'SolidX Native' });
+        await service.propose({ name: 'Ozzy' });
         expect(superCreate.mock.calls[0][0].name).toBe('invoice-triage-3');
-        expect(superCreate.mock.calls[1][0].name).toBe('solidx-native-agent-2');
+        expect(superCreate.mock.calls[1][0].name).toBe('ozzy-agent-2');
     });
 
     it.each([

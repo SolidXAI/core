@@ -16,7 +16,8 @@ import { ModuleMetadataHelperService } from '../helpers/module-metadata-helper.s
 import { syncEntityTagsToModuleMetadataJson } from '../subscribers/agenthub-metadata-sync.util';
 import { SOLID_CORE_MODULE_NAME } from '../constants';
 
-const RESERVED_AGENT_NAMES = new Set(['solidx-native', 'testhub']);
+// Keep the legacy name reserved while the runtime supports migrating it to Ozzy.
+const RESERVED_AGENT_NAMES = new Set(['ozzy', 'testhub', 'solidx-native']);
 
 function assertNotReservedName(name: any): void {
   if (typeof name === 'string' && RESERVED_AGENT_NAMES.has(name.trim().toLowerCase())) {
@@ -154,7 +155,7 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
     return super.deleteMany(ids, solidRequestContext);
   }
 
-  /** Creates a `proposed` agent in solid-core with the AI settings' default models, for SolidX Native's create flow. */
+  /** Creates a `proposed` agent in solid-core with the AI settings' default models, for Ozzy's create flow. */
   async propose(dto: Partial<CreateAgentRegistryDto> = {}, solidRequestContext: any = {}, agentSessionId?: string): Promise<AgentRegistry> {
     const { reasoningModelKey, fastModelKey } = this.getDefaultModelKeys();
     const title = dto.title?.trim() || PROPOSED_AGENT_DEFAULT_TITLE;

@@ -33,7 +33,7 @@ export class CreateAgentSkillRegistryDto {
 
     @IsOptional()
     @IsString()
-    @ApiProperty({ required: false, nullable: true, description: "Agent chat session in which SolidX Native drafted this skill." })
+    @ApiProperty({ required: false, nullable: true, description: "Agent chat session in which Ozzy drafted this skill." })
     proposalSessionId?: string | null;
 
     @IsOptional()

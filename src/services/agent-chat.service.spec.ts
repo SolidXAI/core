@@ -29,7 +29,7 @@ describe('host agent token exchange', () => {
 
     it('rejects the retired runtime before retrieving credentials or contacting a backend', async () => {
         const { service, post, keys } = setup();
-        await expect(service.createToken({ runtime: 'solidx', agentName: 'solidx-native' } as any, user))
+        await expect(service.createToken({ runtime: 'solidx', agentName: 'ozzy' } as any, user))
             .rejects.toBeInstanceOf(BadRequestException);
         expect(keys.getDefaultKey).not.toHaveBeenCalled();
         expect(post).not.toHaveBeenCalled();
@@ -38,7 +38,7 @@ describe('host agent token exchange', () => {
     it('honors integration enablement independently of launcher visibility', async () => {
         const { service, post, keys, settings } = setup();
         settings.getConfigValue.mockImplementation((key: string) => key === 'solidxAgentHubEnabled' ? false : 'https://hub.example');
-        await expect(service.createToken({ agentName: 'solidx-native' }, user)).rejects.toBeInstanceOf(ServiceUnavailableException);
+        await expect(service.createToken({ agentName: 'ozzy' }, user)).rejects.toBeInstanceOf(ServiceUnavailableException);
         expect(keys.getDefaultKey).not.toHaveBeenCalled();
         expect(post).not.toHaveBeenCalled();
     });
