@@ -20696,7 +20696,8 @@
             "attrs": {
               "name": "name",
               "isSearchable": true,
-              "sortable": true
+              "sortable": true,
+              "truncateAfter": 80
             }
           }
         ]

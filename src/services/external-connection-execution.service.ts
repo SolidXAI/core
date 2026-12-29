@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, In } from 'typeorm';
 import { randomUUID } from 'crypto';
@@ -54,8 +54,8 @@ export class ExternalConnectionExecutionService {
             source,correlationId:request.correlationId??null,eventType:'execute',status:'started',startedAt,tokenRefreshed:false,retryCount:0,
             api:null,operation:null,httpMethod:null,requestPath:null});
         await repo.save(entry);
-        const base = {executionId:entry.executionId,connectionId:request.connectionId,providerCode:visible?c.provider.code:'',api:request.api};
-        const finish = async (result: Omit<ExternalExecutionResponse<T>, 'executionId'|'connectionId'|'providerCode'|'api'|'durationMs'>, status: string) => {
+        const base = {executionId:entry.executionId,connectionId:request.connectionId,providerCode:visible?c.provider.code:'',operation:request.operation};
+        const finish = async (result: Omit<ExternalExecutionResponse<T>, 'executionId'|'connectionId'|'providerCode'|'operation'|'durationMs'>, status: string) => {
             entry.status=status; entry.completedAt=new Date();entry.durationMs=entry.completedAt.getTime()-startedAt.getTime();
             entry.httpStatus=result.status;entry.errorCode=result.error?.code??null;entry.errorMessage=result.error?.message??null;
             await repo.save(entry);
@@ -68,13 +68,18 @@ export class ExternalConnectionExecutionService {
         let dispatched=false, access:'read'|'write'|undefined;
         try {
             if (!visible) throw new NotFoundException('Connection not found');
+            const adapter=executionAdapter(c.provider.code), attempted=adapter.find(request.operation);
+            // Record what was attempted before any check can refuse it. Only names from the catalogue, never the caller's own text.
+            if (attempted) Object.assign(entry,{api:attempted.api,operation:attempted.operation.name,httpMethod:attempted.operation.method,requestPath:attempted.operation.template});
             if (!providerAllowed(user,c.provider,'use')) throw new ForbiddenException('PERMISSION_DENIED');
             if (!c.provider.isActive) throw new ForbiddenException('PROVIDER_DISABLED');
-            const adapter=executionAdapter(c.provider.code), resolved=adapter.resolve(request);
+            const resolved=adapter.resolve(request);
             access=resolved.operation.access;
             if (!connectionAllowed(user,c,'consume:'+access as 'consume:read'|'consume:write')) throw new ForbiddenException('PERMISSION_DENIED');
+            // Scopes are only known once someone has signed in to the provider.
+            if (c.grantedScopes==null || ['pending','revoked'].includes(c.status)) throw new ConflictException('CONNECTION_NOT_READY');
             if (!adapter.allowsScopes(resolved.operation,c.grantedScopes)) throw new ForbiddenException('INSUFFICIENT_SCOPE');
-            Object.assign(entry,{api:request.api,operation:resolved.operation.name,httpMethod:request.method,requestPath:resolved.operation.template,requestSizeBytes:Buffer.byteLength(resolved.body??'')});
+            entry.requestSizeBytes=Buffer.byteLength(resolved.body??'');
             await repo.save(entry);
             const now=Date.now();
             for (const [key,record] of this.rate) if(record.until<=now)this.rate.delete(key);
@@ -96,12 +101,12 @@ export class ExternalConnectionExecutionService {
                 if (!adapter.isApplicationError(data)) return finish({ok:true,status:response.status,headers:{},data},'success');
             }
             const retry=typeof response.retryAfter==='string' && /^\d+$/.test(response.retryAfter) ? Math.min(86400000,Number(response.retryAfter)*1000):undefined;
-            const code=response.status===401?'REAUTHORIZATION_REQUIRED':response.status===429?'RATE_LIMIT_EXCEEDED':response.status===403?'INSUFFICIENT_SCOPE':'PROVIDER_ERROR';
-            return finish(failure(code,response.status,access==='read'&&response.status===429,retry),'failed');
+            const code:ExternalExecutionErrorCode=response.status===401?'REAUTHORIZATION_REQUIRED':response.status===429?'RATE_LIMIT_EXCEEDED':response.status===403?adapter.forbiddenCode(response.data):'PROVIDER_ERROR';
+            return finish(failure(code,response.status,access==='read'&&code==='RATE_LIMIT_EXCEEDED',retry),'failed');
         } catch (e) {
             const message=e instanceof Error?e.message:'';
             if (e instanceof NotFoundException || e instanceof ForbiddenException || e instanceof BadRequestException || e instanceof UnauthorizedException) {
-                const code=e instanceof NotFoundException?'CONNECTION_NOT_FOUND':safeCodes.includes(message)?message:'PERMISSION_DENIED';
+                const code=e instanceof NotFoundException?'CONNECTION_NOT_FOUND':e instanceof BadRequestException?'INVALID_REQUEST':safeCodes.includes(message)?message:'PERMISSION_DENIED';
                 await finish(failure(code as ExternalExecutionErrorCode,null),'denied');
                 throw e;
             }
