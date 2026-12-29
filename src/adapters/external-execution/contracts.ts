@@ -60,7 +60,7 @@ export interface IExternalExecutionAdapter {
 
 export interface ExternalAvailableConnection {
     id: number; slug: string; name: string; providerSlug: string; providerCode: string;
-    status: string; ownershipType: 'personal' | 'shared'; canRead: boolean; canWrite: boolean;
+    status: string; ownershipType: 'personal' | 'shared'; authenticationType: 'oauth2_authorization_code' | 'api_key'; canRead: boolean; canWrite: boolean;
 }
 export interface ExternalAvailableConnectionsResponse {
     records: ExternalAvailableConnection[];

@@ -13716,8 +13716,8 @@
             "enableAuditTracking": false
           },
           {
-            "name": "authenticationType",
-            "displayName": "Authentication Type",
+            "name": "authenticationTypes",
+            "displayName": "Authentication Types",
             "type": "selectionStatic",
             "ormType": "varchar",
             "required": true,
@@ -13728,18 +13728,19 @@
             "isSystem": true,
             "enableAuditTracking": false,
             "selectionStaticValues": [
-              "oauth2_authorization_code:OAuth 2.0 Authorization Code"
+              "oauth2_authorization_code:OAuth sign-in",
+              "api_key:API key or token"
             ],
             "selectionValueType": "string",
-            "isMultiSelect": false,
-            "defaultValue": "oauth2_authorization_code"
+            "isMultiSelect": true,
+            "defaultValue": "[\"oauth2_authorization_code\"]"
           },
           {
             "name": "clientId",
             "displayName": "Client ID",
             "type": "shortText",
             "ormType": "varchar",
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": false,
@@ -13752,7 +13753,7 @@
             "displayName": "Client Secret",
             "type": "longText",
             "ormType": "text",
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": true,
@@ -13766,7 +13767,7 @@
             "displayName": "Authorization URL",
             "type": "shortText",
             "ormType": "varchar",
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": false,
@@ -13780,7 +13781,7 @@
             "displayName": "Token URL",
             "type": "shortText",
             "ormType": "varchar",
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": false,
@@ -13808,7 +13809,7 @@
             "displayName": "UserInfo URL",
             "type": "shortText",
             "ormType": "varchar",
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": false,
@@ -13836,7 +13837,7 @@
             "displayName": "Scopes",
             "type": "longText",
             "ormType": "text",
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": false,
@@ -13922,6 +13923,26 @@
             "relationCreateInverse": false,
             "relationCascade": "restrict",
             "relationModelModuleName": "solid-core"
+          },
+          {
+            "name": "authenticationType",
+            "displayName": "Authentication Type",
+            "type": "selectionStatic",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "selectionStaticValues": [
+              "oauth2_authorization_code:OAuth sign-in",
+              "api_key:API key or token"
+            ],
+            "selectionValueType": "string",
+            "isMultiSelect": false,
+            "defaultValue": "oauth2_authorization_code"
           },
           {
             "name": "ownershipType",
@@ -33898,7 +33919,7 @@
           {
             "type": "field",
             "attrs": {
-              "name": "authenticationType",
+              "name": "authenticationTypes",
               "sortable": false
             }
           },
@@ -34129,7 +34150,7 @@
                   {
                     "type": "field",
                     "attrs": {
-                      "name": "authenticationType"
+                      "name": "authenticationTypes"
                     }
                   },
                   {

@@ -34,7 +34,7 @@ export class ExternalConnectionActivityService {
             if(value) match[key]=value;
         }
         if(f.status!==undefined) { if(!['started','success','failed','denied','timeout','outcome_unknown'].includes(f.status)) throw new BadRequestException('Invalid activity status'); match.status=f.status; }
-        if(f.eventType!==undefined) { if(!['execute','authorize','test','refresh','revoke'].includes(f.eventType)) throw new BadRequestException('Invalid activity event'); match.eventType=f.eventType; }
+        if(f.eventType!==undefined) { if(!['execute','authorize','set_credential','test','refresh','revoke'].includes(f.eventType)) throw new BadRequestException('Invalid activity event'); match.eventType=f.eventType; }
         if(f.actorUserId!==undefined) { const id=Number(f.actorUserId); if(typeof f.actorUserId!=='string'||!/^\d+$/.test(f.actorUserId)||!Number.isSafeInteger(id)||id<1)throw new BadRequestException('Invalid actor'); match.actorUserId=id; }
         const parseDate=(v?:string)=>{if(v===undefined)return undefined;if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T/.test(v)||!Number.isFinite(Date.parse(v)))throw new BadRequestException('Invalid activity date');return new Date(v);};
         const from=parseDate(f.from),to=parseDate(f.to);

@@ -1,5 +1,7 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { ExternalExecutionRequest, IExternalExecutionAdapter } from './contracts';
+import { ExternalExecutionRequest, ExternalOperation, IExternalExecutionAdapter } from './contracts';
+import { API_KEY } from '../external-authentication/authentication-types';
+import type { ExternalConnection } from '../../entities/external-connection.entity';
 import { providerExecutions } from './providers';
 
 function plain(value: unknown): value is Record<string, any> {
@@ -70,4 +72,8 @@ export function executionAdapter(code: string): IExternalExecutionAdapter {
         forbiddenCode(body) { return provider?.forbiddenCode?.(body) ?? 'PROVIDER_ACCESS_DENIED'; },
         isApplicationError(data) { return provider?.isApplicationError?.(data) ?? false; },
     };
+}
+/** OAuth grants list their scopes. SolidX cannot see what an API key may do, so the provider refuses what it does not allow. */
+export function connectionScopesAllow(adapter: IExternalExecutionAdapter, operation: ExternalOperation, c: Pick<ExternalConnection, 'authenticationType' | 'grantedScopes'>) {
+    return c.authenticationType === API_KEY || adapter.allowsScopes(operation, c.grantedScopes);
 }

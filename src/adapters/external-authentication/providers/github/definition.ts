@@ -13,4 +13,13 @@ export const definition: ProviderDefinition = {
     lifecycle: "Expiring grants use the returned refresh token. Legacy non-expiring OAuth tokens have no expiry or refresh; disconnect locally or revoke the authorized application in GitHub settings.",
 
     },
+    apiKey: {
+        label: "Personal access token",
+        header: { name: "Authorization", prefix: "Bearer " },
+        verify: { url: "https://api.github.com/user", headers: { Accept: "application/vnd.github+json", "User-Agent": "SolidX" } },
+        guide: {
+            url: "https://github.com/settings/personal-access-tokens/new", linkLabel: "Create a GitHub token",
+            text: "In GitHub, open Settings → Developer settings → Personal access tokens → Fine-grained tokens and generate a token. Give it access only to the repositories and permissions you need, and set an expiry date.",
+        },
+    },
 };

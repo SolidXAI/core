@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { ExternalConnectionProvider } from '../../entities/external-connection-provider.entity';
 import { ProviderDefinition } from './interfaces';
+import { API_KEY, ExternalAuthenticationType, OAUTH } from './authentication-types';
 import { definition as google } from './providers/google/definition';
 import { definition as microsoft } from './providers/microsoft/definition';
 import { definition as facebook } from './providers/facebook/definition';
@@ -16,10 +17,12 @@ export const builtInPolicies = Object.fromEntries(Object.entries(providerDefinit
 export function providerPolicy(code: string): ProviderDefinition | undefined {
     return Object.prototype.hasOwnProperty.call(providerDefinitions, code) ? providerDefinitions[code as keyof typeof providerDefinitions] : undefined;
 }
+/** Providers offer API keys only when their definition says how to send and verify one. */
+export function supportedAuthenticationTypes(code: string): ExternalAuthenticationType[] { return providerPolicy(code)?.apiKey ? [OAUTH, API_KEY] : [OAUTH]; }
 export function requiresRefresh(code: string) { return (providerPolicy(code)?.refresh ?? 'required') === 'required'; }
 export function validateProviderPolicy(p: Pick<ExternalConnectionProvider, 'code' | 'authorizationUrl' | 'tokenUrl' | 'profileUrl' | 'baseUrl' | 'revocationUrl' | 'scopes'>) {
     const policy = providerPolicy(p.code);
-    if (!(policy?.requiredScopes ?? ['openid']).every(scope => p.scopes.split(/\s+/).includes(scope))) throw new BadRequestException('Required provider scopes are missing');
+    if (!(policy?.requiredScopes ?? ['openid']).every(scope => (p.scopes ?? '').split(/\s+/).includes(scope))) throw new BadRequestException('Required provider scopes are missing');
     // Preserve existing Google configurations, whose endpoints are already checked by the shared allowlist.
     if (!policy || policy.configuration?.endpointMode === 'editable') return;
     let validAuth = p.authorizationUrl === policy.authorizationUrl && p.tokenUrl === policy.tokenUrl;

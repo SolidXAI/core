@@ -21,7 +21,7 @@ export function validateExternalOAuthUrl(value: string): URL {
         throw new BadRequestException('External provider URL is not on the configured HTTPS host allowlist');
     return url;
 }
-const transportOptions = { timeout: 10000, maxRedirects: 0, proxy: false as const, maxContentLength: 65536 };
+export const transportOptions = { timeout: 10000, maxRedirects: 0, proxy: false as const, maxContentLength: 65536 };
 
 /** Generic OIDC implementation and overridable protocol primitives. No provider dispatch here. */
 @Injectable()
@@ -72,6 +72,7 @@ export class OAuth2AuthenticationAdapter implements IExternalAuthenticationAdapt
             throw new ExternalOAuthError('invalid_response');
         return { accessToken: data.access_token, refreshToken: data.refresh_token, expiresIn: expiry, scopes: data.scope?.replace(/,/g, ' ') };
     }
+    headers(token: string) { return { Authorization: 'Bearer ' + token }; }
     protected bearerOptions(token: string, headers: Record<string, string> = {}) {
         return { ...transportOptions, headers: { Authorization: 'Bearer ' + token, ...headers } };
     }
@@ -85,7 +86,9 @@ export class OAuth2AuthenticationAdapter implements IExternalAuthenticationAdapt
             const { id, label } = this.account(await this.requestProfile(provider, token));
             if (typeof id !== 'string' || !id || id.length > 255) throw new ExternalOAuthError('invalid_response');
             return { id, name: (typeof label === 'string' ? label : id).slice(0, 255) };
-        } catch { throw new ExternalOAuthError('provider_error'); }
+        } catch (error) {
+            throw new ExternalOAuthError(axios.isAxiosError(error) && error.response?.status === 401 ? 'invalid_grant' : 'provider_error');
+        }
     }
     async resources(_provider: ExternalConnectionProvider, _token: string): Promise<ExternalResource[]> { return []; }
     async revoke(provider: ExternalConnectionProvider, token: string, _secret?: string): Promise<void> {

@@ -8,6 +8,11 @@ describe('External connection native form compatibility', () => {
             .toEqual({ name: 'Google', description: null, isActive: false });
         expect(externalFormInput({ name: 'Connection', providerId: '4', ownershipType: 'shared', status: 'connected' }, 'connection', true))
             .toEqual({ name: 'Connection' });
+        expect(externalFormInput({ name: 'GitHub', authenticationTypes: '["api_key"]' }, 'provider', false)).toEqual({ name: 'GitHub', authenticationTypes: ['api_key'] });
+        expect(externalFormInput({ name: 'GitHub', authenticationTypes: '["api_key"]' }, 'provider', true)).toEqual({ name: 'GitHub' });
+        expect(externalFormInput({ name: 'GitHub', authenticationType: 'api_key' }, 'connection', true)).toEqual({ name: 'GitHub' });
+        expect(() => externalFormInput({ authenticationTypes: 'api_key' }, 'provider', false)).toThrow();
+        expect(() => externalFormInput({ secret: 'x' }, 'connection', false)).toThrow();
         expect(() => externalFormInput({ accessToken: 'x' }, 'connection', false)).toThrow();
         expect(() => externalFormInput({ isActive: 'invalid' }, 'provider', false)).toThrow();
         expect(() => externalFormInput({ name: ['a', 'b'] }, 'provider', false)).toThrow();

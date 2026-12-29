@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { ExternalConnectionExecutionService } from './external-connection-execution.service';
 import { ExternalConnectionActivity } from '../entities/external-connection-activity.entity';
 import { ExternalConnection } from '../entities/external-connection.entity';
@@ -7,7 +8,7 @@ const request:any={connectionId:42,operation:'gmail.messages.list',query:{q:'pri
 function setup() {
     const permissions = ['ExternalConnectionExecutionController.execute','external-connection:provider:work-google:use','external-connection:connection:accounts-mail:consume:read'];
     const user:any={id:1,active:true,roles:[{name:'Accounts',permissions:permissions.map(name=>({name}))}]};
-    const c:any={id:42,slug:'accounts-mail',providerId:12,provider:{id:12,slug:'work-google',code:'google',isActive:true},ownershipType:'shared',grantedScopes:'https://www.googleapis.com/auth/gmail.readonly'};
+    const c:any={id:42,slug:'accounts-mail',providerId:12,provider:{id:12,slug:'work-google',code:'google',isActive:true,authenticationTypes:['oauth2_authorization_code']},authenticationType:'oauth2_authorization_code',ownershipType:'shared',grantedScopes:'https://www.googleapis.com/auth/gmail.readonly'};
     const records:any[]=[];
     const activity={create:(row:any)=>row,save:jest.fn(async(row:any)=>{records.push({...row});return row;})};
     const db:any={manager:{findOne:jest.fn(async(type:any)=>type===User?user:c)},getRepository:(type:any)=>type===ExternalConnectionActivity?activity:type===ExternalConnection?{findOne:async()=>c}:null};
@@ -68,6 +69,17 @@ describe('external connection execution orchestration',()=>{
         const h=setup();h.connections.executeWithCredential.mockResolvedValueOnce({status:403,data,refreshed:false});
         expect(await h.svc.execute(request)).toMatchObject({ok:false,error:{code:'PROVIDER_ACCESS_DENIED'}});
     });
+    it('does not retry a rejected credential that cannot be refreshed, and records the 401',async()=>{
+        const h=setup();h.connections.executeWithCredential.mockResolvedValueOnce({status:401,data:'{}',refreshed:false,rejected:true});
+        expect(await h.svc.execute(request)).toMatchObject({ok:false,status:401,error:{code:'REAUTHORIZATION_REQUIRED'}});
+        expect(h.connections.executeWithCredential).toHaveBeenCalledTimes(1);
+        expect(h.records[h.records.length-1]).toMatchObject({status:'failed',httpStatus:401,errorCode:'REAUTHORIZATION_REQUIRED',retryCount:0});
+    });
+    it('keeps the 401 and counts no retry when the refresh fails',async()=>{
+        const h=setup();h.connections.executeWithCredential.mockResolvedValueOnce({status:401,data:'{}',refreshed:false}).mockRejectedValueOnce(new ConflictException('REAUTHORIZATION_REQUIRED'));
+        expect(await h.svc.execute(request)).toMatchObject({ok:false,status:401,error:{code:'REAUTHORIZATION_REQUIRED'}});
+        expect(h.records[h.records.length-1]).toMatchObject({httpStatus:401,retryCount:0});
+    });
     it('does not retry an ambiguous write transport failure',async()=>{
         const h=setup();h.c.grantedScopes='https://www.googleapis.com/auth/gmail.send';
         h.user.roles[0].permissions.push({name:'external-connection:connection:accounts-mail:consume:write'});
@@ -122,5 +134,35 @@ describe('external connection execution orchestration',()=>{
         const h=setup();h.activity.save.mockRejectedValueOnce(new Error('database unavailable'));
         await expect(h.svc.execute(request)).rejects.toThrow('database unavailable');
         expect(h.connections.executeWithCredential).not.toHaveBeenCalled();
+    });
+    describe('API key connections',()=>{
+        const call:any={connectionId:42,operation:'github.user'};
+        function keySetup() {
+            const h=setup();
+            h.c.provider.code='github';h.c.provider.authenticationTypes=['oauth2_authorization_code','api_key'];
+            Object.assign(h.c,{authenticationType:'api_key',status:'connected',grantedScopes:null});
+            return h;
+        }
+        it('runs without recorded scopes',async()=>{
+            const h=keySetup();
+            expect(await h.svc.execute(call)).toMatchObject({ok:true,status:200});
+        });
+        it('still applies SolidX permissions',async()=>{
+            const h=keySetup();h.user.roles[0].permissions=h.user.roles[0].permissions.filter(p=>!p.name.endsWith('consume:read'));
+            await expect(h.svc.execute(call)).rejects.toThrow();
+            expect(h.connections.executeWithCredential).not.toHaveBeenCalled();
+        });
+        it.each(['pending','revoked'])('is not ready while %s',async status=>{
+            const h=keySetup();h.c.status=status;
+            expect(await h.svc.execute(call)).toMatchObject({ok:false,error:{code:'CONNECTION_NOT_READY'}});
+            expect(h.connections.executeWithCredential).not.toHaveBeenCalled();
+        });
+        it('stops as soon as the provider turns keys off, while OAuth keeps working',async()=>{
+            const h=keySetup();h.c.provider.authenticationTypes=['oauth2_authorization_code'];
+            await expect(h.svc.execute(call)).rejects.toThrow('PROVIDER_DISABLED');
+            expect(h.records[h.records.length-1]).toMatchObject({status:'denied',errorCode:'PROVIDER_DISABLED'});
+            Object.assign(h.c,{authenticationType:'oauth2_authorization_code',grantedScopes:'read:user'});
+            expect(await h.svc.execute(call)).toMatchObject({ok:true});
+        });
     });
 });

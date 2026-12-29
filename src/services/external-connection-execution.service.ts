@@ -9,7 +9,8 @@ import { ExternalConnectionService } from './external-connection.service';
 import { RequestContextService } from './request-context.service';
 import { connectionAllowed, currentExternalActor, hasCapability, providerAllowed, resourceSlugs } from '../helpers/external-connection-permissions';
 import { ExternalAvailableConnectionsResponse, ExternalExecutionRequest, ExternalExecutionResponse, ExternalExecutionErrorCode } from '../adapters/external-execution/contracts';
-import { executionAdapter, validateExecutionInput } from '../adapters/external-execution/policy';
+import { connectionScopesAllow, executionAdapter, validateExecutionInput } from '../adapters/external-execution/policy';
+import { allowsAuthentication, authenticationTypes, connectionMethodActive, OAUTH } from '../adapters/external-authentication/authentication-types';
 
 const executePermission = 'ExternalConnectionExecutionController.execute';
 const safeCodes = ['CONNECTION_NOT_READY','REAUTHORIZATION_REQUIRED','INSUFFICIENT_SCOPE','DESTINATION_NOT_ALLOWED','OPERATION_NOT_ALLOWED','PROVIDER_DISABLED','PROVIDER_ERROR','PERMISSION_DENIED'];
@@ -30,14 +31,17 @@ export class ExternalConnectionExecutionService {
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new BadRequestException('Invalid pagination');
         const slugs = resourceSlugs(user,'connection',['consume:read','consume:write']);
         const providers = resourceSlugs(user,'provider',['use']);
-        const allowedProviders = await this.db.getRepository(ExternalConnectionProvider).find({where:{isActive:true,...(providers === null ? {} : {slug:In(providers)})},select:{id:true}});
-        const providerId = In(allowedProviders.map(p=>p.id));
-        const where = [
-            ...(hasCapability(user,'personal:consume:read') || hasCapability(user,'personal:consume:write') ? [{ownershipType:'personal' as const,userId:user.sub,providerId}] : []),
-            {ownershipType:'shared' as const,providerId,...(slugs === null ? {} : {slug:In(slugs)})},
-        ];
+        const allowedProviders = await this.db.getRepository(ExternalConnectionProvider).find({where:{isActive:true,...(providers === null ? {} : {slug:In(providers)})},select:{id:true,authenticationTypes:true}});
+        // Per method, so a connection whose method was turned off is not offered.
+        const where = authenticationTypes.flatMap(authenticationType => {
+            const match = {authenticationType,providerId:In(allowedProviders.filter(p=>allowsAuthentication(p,authenticationType)).map(p=>p.id))};
+            return [
+            ...(hasCapability(user,'personal:consume:read') || hasCapability(user,'personal:consume:write') ? [{ownershipType:'personal' as const,userId:user.sub,...match}] : []),
+            {ownershipType:'shared' as const,...match,...(slugs === null ? {} : {slug:In(slugs)})},
+            ];
+        });
         const [rows,totalRecords] = await this.db.getRepository(ExternalConnection).findAndCount({where,relations:['provider'],order:{id:'ASC'},take:limit,skip:offset});
-        return {records:rows.map(c=>({id:c.id,slug:c.slug,name:c.name,providerSlug:c.provider.slug,providerCode:c.provider.code,status:c.status,ownershipType:c.ownershipType,
+        return {records:rows.map(c=>({id:c.id,slug:c.slug,name:c.name,providerSlug:c.provider.slug,providerCode:c.provider.code,status:c.status,ownershipType:c.ownershipType,authenticationType:c.authenticationType,
             canRead:connectionAllowed(user,c,'consume:read'),canWrite:connectionAllowed(user,c,'consume:write')})),meta:{totalRecords,limit,offset}};
     }
     async execute<T = unknown>(request: ExternalExecutionRequest, source: 'api'|'backend' = 'backend'): Promise<ExternalExecutionResponse<T>> {
@@ -65,20 +69,20 @@ export class ExternalConnectionExecutionService {
             ok:false as const,status, headers:{},error:{code,message:code.replace(/_/g,' ').toLowerCase(),retryable,...(retryAfterMs===undefined?{}:{retryAfterMs})}
         });
         let acquired=false;
-        let dispatched=false, access:'read'|'write'|undefined;
+        let dispatched=false, access:'read'|'write'|undefined, unauthorized=false;
         try {
             if (!visible) throw new NotFoundException('Connection not found');
             const adapter=executionAdapter(c.provider.code), attempted=adapter.find(request.operation);
             // Record what was attempted before any check can refuse it. Only names from the catalogue, never the caller's own text.
             if (attempted) Object.assign(entry,{api:attempted.api,operation:attempted.operation.name,httpMethod:attempted.operation.method,requestPath:attempted.operation.template});
             if (!providerAllowed(user,c.provider,'use')) throw new ForbiddenException('PERMISSION_DENIED');
-            if (!c.provider.isActive) throw new ForbiddenException('PROVIDER_DISABLED');
+            if (!connectionMethodActive(c.provider,c)) throw new ForbiddenException('PROVIDER_DISABLED');
             const resolved=adapter.resolve(request);
             access=resolved.operation.access;
             if (!connectionAllowed(user,c,'consume:'+access as 'consume:read'|'consume:write')) throw new ForbiddenException('PERMISSION_DENIED');
-            // Scopes are only known once someone has signed in to the provider.
-            if (c.grantedScopes==null || ['pending','revoked'].includes(c.status)) throw new ConflictException('CONNECTION_NOT_READY');
-            if (!adapter.allowsScopes(resolved.operation,c.grantedScopes)) throw new ForbiddenException('INSUFFICIENT_SCOPE');
+            // An OAuth grant always records its scopes; an API key never does.
+            if ((c.authenticationType===OAUTH && c.grantedScopes==null) || ['pending','revoked'].includes(c.status)) throw new ConflictException('CONNECTION_NOT_READY');
+            if (!connectionScopesAllow(adapter,resolved.operation,c)) throw new ForbiddenException('INSUFFICIENT_SCOPE');
             entry.requestSizeBytes=Buffer.byteLength(resolved.body??'');
             await repo.save(entry);
             const now=Date.now();
@@ -89,8 +93,9 @@ export class ExternalConnectionExecutionService {
             dispatched=true;
             let response=await this.connections.executeWithCredential(request,user.sub,entry.executionId);
             entry.tokenRefreshed=response.refreshed;
-            if (response.status===401 && access==='read' && !response.refreshed) {
-                entry.retryCount=1;
+            // A rejected credential has nothing to refresh with, so a second request would fail the same way.
+            if (response.status===401 && access==='read' && !response.refreshed && !response.rejected) {
+                unauthorized=true;entry.retryCount=1;
                 response=await this.connections.executeWithCredential(request,user.sub,entry.executionId,true);
                 entry.tokenRefreshed=response.refreshed;
             }
@@ -109,6 +114,11 @@ export class ExternalConnectionExecutionService {
                 const code=e instanceof NotFoundException?'CONNECTION_NOT_FOUND':e instanceof BadRequestException?'INVALID_REQUEST':safeCodes.includes(message)?message:'PERMISSION_DENIED';
                 await finish(failure(code as ExternalExecutionErrorCode,null),'denied');
                 throw e;
+            }
+            if (unauthorized && message==='REAUTHORIZATION_REQUIRED') {
+                // The refresh failed, so the retry was never sent. Keep the provider's answer.
+                entry.retryCount=0;
+                return finish(failure('REAUTHORIZATION_REQUIRED',401),'failed');
             }
             const timeout=['ECONNABORTED','ETIMEDOUT','ERR_CANCELED'].includes(e?.code);
             const oversized=typeof message==='string' && message.includes('maxContentLength');
