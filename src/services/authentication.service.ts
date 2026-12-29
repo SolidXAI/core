@@ -1,3 +1,4 @@
+import { isLoginActive } from "src/helpers/active-login";
 import { HttpService } from "@nestjs/axios";
 import type { SolidCoreSetting } from "src/services/settings/default-settings-provider.service";
 import {
@@ -2223,7 +2224,7 @@ export class AuthenticationService {
           roles: true,
         },
       });
-      if (!user) {
+      if (!user || !await isLoginActive(this.userRepository.manager, user.id, deviceKey)) {
         throw new UnauthorizedException(ERROR_MESSAGES.SESSION_INVALID);
       }
 
