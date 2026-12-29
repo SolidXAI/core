@@ -1,10 +1,11 @@
 import { randomUUID } from 'crypto';
-import { BadRequestException, Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
 import { Auth } from 'src/decorators/auth.decorator';
 import { Public } from 'src/decorators/public.decorator';
 import { AuthType } from 'src/enums/auth-type.enum';
+import { InternalRunKeyGuard } from 'src/guards/internal-run-key.guard';
 import { cancelTestRun } from 'src/testing/runner/run-cancellation';
 import { PublisherFactory } from 'src/services/queues/publisher-factory.service';
 import {
@@ -17,8 +18,13 @@ import {
  * returns immediately; a worker (QUEUES_SERVICE_ROLE=subscriber) executes it and
  * streams lifecycle webhooks to `dto.webhookUrl`. Reusable by any Solid app
  * (testingHub calls this from its StartRunController).
+ *
+ * These routes carry no user login, so they stay `@Public()`, but the InternalRunKeyGuard requires the
+ * shared internal key: a run's scenario can read stored secrets and call any URL, so only a trusted
+ * in-cluster caller (TestHub) may start or cancel runs, never an arbitrary client.
  */
 @Auth(AuthType.None)
+@UseGuards(InternalRunKeyGuard)
 @Controller('test-runs')
 @ApiTags('Solid Core')
 export class TestRunController {
