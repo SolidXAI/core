@@ -81,6 +81,8 @@ export class TestRunQueueSubscriberDatabase extends DatabaseSubscriber<TestRunJo
             runName: p.externalRunId ?? p.runId,
             externalRunId: p.externalRunId,
             runId: p.runId,
+            // Per-run token (set by TestHub) so its ingest endpoint can reject forged events.
+            headers: p.webhookHeaders,
             post,
             artifactSink,
         });

@@ -151,6 +151,14 @@ export class TestRunRequestDto {
   @IsString()
   webhookUrl!: string;
 
+  /**
+   * Extra headers sent on every lifecycle webhook delivery. TestHub puts a per-run token here so its
+   * ingest endpoint can tell a genuine event from a forged one; forwarded verbatim to the reporter.
+   */
+  @IsOptional()
+  @IsObject()
+  webhookHeaders?: Record<string, string>;
+
   /** Correlation id supplied by the caller (e.g. testingHub TestRun id). */
   @IsOptional()
   @IsString()
@@ -165,7 +173,7 @@ export class TestRunRequestDto {
   @IsObject()
   variables?: Record<string, string>;
 
-  /** Maps a scenario's `${secret:KEY}` to the stored secret key to read. Keys without an entry are read by their own name. */
+  /** Allowlist: maps a scenario's `${secret:KEY}` to the stored secret key to read. A key with no entry is NOT read. */
   @IsOptional()
   @IsObject()
   secretAliases?: Record<string, string>;
