@@ -1,9 +1,10 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { EntityManager, In, IsNull } from 'typeorm';
 import { AgentTool } from '../entities/agent-tool.entity';
 import { AgentToolGroup } from '../entities/agent-tool-group.entity';
+import { AgentToolRegistry } from '../entities/agent-tool-registry.entity';
 import { Secret } from '../entities/secret.entity';
 import { afterSchemaChange, hasRequiredValues, secretKeysOf } from '../helpers/agent-tool-group-configuration';
 import { AgentToolGroupRepository } from '../repository/agent-tool-group.repository';
@@ -107,6 +108,24 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
             await this.moduleRef.get(AgentToolGroupSubscriber, { strict: false }).writeGroupToMetadata(id, this.entityManager);
         }
         return saved;
+    }
+
+    /** Built-in tools cannot be deleted, so neither can the group they are in. */
+    private async assertNoBuiltInTools(groupIds: number[]): Promise<void> {
+        const tool = await this.entityManager.getRepository(AgentToolRegistry).findOne({
+            where: { toolGroup: { id: In(groupIds) }, type: 'solidx' }, relations: { toolGroup: true },
+        });
+        if (tool) throw new BadRequestException(`The tool group "${tool.toolGroup.title}" has built-in tools and cannot be deleted.`);
+    }
+
+    override async delete(id: number, solidRequestContext: any = {}): Promise<any> {
+        if (id) await this.assertNoBuiltInTools([id]);
+        return super.delete(id, solidRequestContext);
+    }
+
+    override async deleteMany(ids: number[], solidRequestContext: any = {}): Promise<any> {
+        if (ids?.length) await this.assertNoBuiltInTools(ids);
+        return super.deleteMany(ids, solidRequestContext);
     }
 
     private async linkSecretsToAgents(groupId: number): Promise<void> {

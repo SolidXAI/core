@@ -207,3 +207,31 @@ describe('AgentToolGroupService links the secrets of saved settings', () => {
         expect(linkGroupSecrets).not.toHaveBeenCalled();
     });
 });
+
+describe('AgentToolGroupService delete', () => {
+    let spies: jest.SpyInstance[];
+    beforeEach(() => {
+        spies = [
+            jest.spyOn(CRUDService.prototype, 'delete').mockResolvedValue('deleted' as any),
+            jest.spyOn(CRUDService.prototype, 'deleteMany').mockResolvedValue('deleted' as any),
+        ];
+    });
+    afterEach(() => spies.forEach((spy) => spy.mockRestore()));
+
+    function serviceWith(builtInTool: any) {
+        const service: AgentToolGroupService = Object.create(AgentToolGroupService.prototype);
+        return Object.assign(service, { entityManager: { getRepository: () => ({ findOne: async () => builtInTool }) } });
+    }
+
+    it('refuses groups with built-in tools', async () => {
+        const service = serviceWith({ id: 1, toolGroup: { title: 'Browser' } });
+        await expect(service.delete(5)).rejects.toThrow('"Browser" has built-in tools');
+        await expect(service.deleteMany([5, 6])).rejects.toThrow('"Browser" has built-in tools');
+        spies.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+    });
+
+    it('deletes the other groups', async () => {
+        await expect(serviceWith(null).delete(5)).resolves.toBe('deleted');
+        await expect(serviceWith(null).deleteMany([5])).resolves.toBe('deleted');
+    });
+});
