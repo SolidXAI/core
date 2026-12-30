@@ -6,7 +6,8 @@ import { AgentTool } from '../entities/agent-tool.entity';
 import { AgentToolGroup } from '../entities/agent-tool-group.entity';
 import { AgentToolRegistry } from '../entities/agent-tool-registry.entity';
 import { Secret } from '../entities/secret.entity';
-import { afterSchemaChange, hasRequiredValues, secretKeysOf } from '../helpers/agent-tool-group-configuration';
+import { afterSchemaChange, assertConnectionSettings, hasRequiredValues, secretKeysOf, sharedConnectionsOf } from '../helpers/agent-tool-group-configuration';
+import { requireSharedConnection } from '../helpers/shared-external-connection';
 import { AgentToolGroupRepository } from '../repository/agent-tool-group.repository';
 import { AgentToolGroupSubscriber } from '../subscribers/agent-tool-group.subscriber';
 import { AgentSecretService } from './agent-secret.service';
@@ -63,8 +64,19 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
         return withoutToolCode(await super.findOne(id, query, solidRequestContext));
     }
 
-    /** Whether these settings are complete, and every secret they refer to exists and is active. */
+    /**
+     * Whether these settings are complete: every secret they refer to exists and is active, and the provider of every
+     * connection is active. Whether a connection is signed in is left out, or one that expired would unpublish the tools.
+     * Throws when a connection is not a shared one of the right provider.
+     */
     private async isComplete(schema: unknown, values: unknown): Promise<boolean> {
+        assertConnectionSettings(schema);
+        let providersActive = true;
+        for (const { name, providerCode, slug } of sharedConnectionsOf(schema, values)) {
+            const connection = await requireSharedConnection(this.entityManager, slug, providerCode, `Setting ${name}`);
+            providersActive &&= connection.provider.isActive;
+        }
+        if (!providersActive) return false;
         if (!hasRequiredValues(schema, values)) return false;
         const keys = secretKeysOf(schema, values);
         if (!keys.length) return true;
@@ -98,6 +110,7 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
             if (nextValues !== undefined) {
                 updateDto.configured = await this.isComplete(nextSchema === undefined ? group?.configurationSchema : nextSchema, nextValues);
             } else {
+                assertConnectionSettings(nextSchema);
                 Object.assign(updateDto, afterSchemaChange(group, nextSchema));
             }
         }

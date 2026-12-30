@@ -1,4 +1,4 @@
-import { ExternalAvailableConnectionsResponse, ExternalExecutionRequest, ExternalExecutionResponse } from './contracts';
+import { ExternalAvailableConnectionFilters, ExternalAvailableConnectionsResponse, ExternalExecutionRequest, ExternalExecutionResponse } from './contracts';
 
 /** REST SDK. Supplies SolidX authentication only; never external credentials. */
 export class ExternalConnectionClient {
@@ -16,5 +16,9 @@ export class ExternalConnectionClient {
         if(!Number.isSafeInteger(connectionId)||connectionId<=0)throw new Error('Invalid connection ID');
         return this.request(connectionId+'/execute',body);
     }
-    availableConnections(limit=25,offset=0){return this.request<ExternalAvailableConnectionsResponse>('available-connections?limit='+limit+'&offset='+offset);}
+    availableConnections(limit=25,offset=0,filters:ExternalAvailableConnectionFilters={}){
+        const query=new URLSearchParams({limit:String(limit),offset:String(offset)});
+        for(const [key,value] of Object.entries(filters))if(value!==undefined)query.set(key,String(value));
+        return this.request<ExternalAvailableConnectionsResponse>('available-connections?'+query);
+    }
 }

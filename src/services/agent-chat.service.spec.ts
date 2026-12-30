@@ -27,6 +27,13 @@ describe('host agent token exchange', () => {
             { apiKey: 'private-api-key', agentName: 'testhub' }, { timeout: 20000, maxRedirects: 0 });
     });
 
+    it('passes on what the agent asks for before a chat starts', async () => {
+        const { service, post } = setup();
+        const requiredInputs = [{ name: 'mailbox', dataType: 'externalConnection', providerCode: 'google' }];
+        post.mockResolvedValueOnce({ data: { ...token, requiredInputs } });
+        await expect(service.createToken({ agentId: 7 }, user)).resolves.toMatchObject({ requiredInputs });
+    });
+
     it('rejects the retired runtime before retrieving credentials or contacting a backend', async () => {
         const { service, post, keys } = setup();
         await expect(service.createToken({ runtime: 'solidx', agentName: 'ozzy' } as any, user))

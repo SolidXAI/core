@@ -6,9 +6,10 @@ import { ExternalConnection } from '../entities/external-connection.entity';
 import { ExternalConnectionProvider } from '../entities/external-connection-provider.entity';
 import { ExternalConnectionActivity } from '../entities/external-connection-activity.entity';
 import { ExternalConnectionService } from './external-connection.service';
+import { AgentSession } from '../entities/agent-session.entity';
 import { RequestContextService } from './request-context.service';
-import { connectionAllowed, currentExternalActor, hasCapability, providerAllowed, resourceSlugs } from '../helpers/external-connection-permissions';
-import { ExternalAvailableConnectionsResponse, ExternalExecutionRequest, ExternalExecutionResponse, ExternalExecutionErrorCode } from '../adapters/external-execution/contracts';
+import { connectionAllowed, currentExternalActor, hasCapability, providerAllowed, resourceSlugs, slugPattern } from '../helpers/external-connection-permissions';
+import { ExternalAvailableConnectionFilters, ExternalAvailableConnectionsResponse, ExternalExecutionRequest, ExternalExecutionResponse, ExternalExecutionErrorCode } from '../adapters/external-execution/contracts';
 import { connectionScopesAllow, executionAdapter, validateExecutionInput } from '../adapters/external-execution/policy';
 import { allowsAuthentication, authenticationTypes, connectionMethodActive, OAUTH } from '../adapters/external-authentication/authentication-types';
 
@@ -25,26 +26,40 @@ export class ExternalConnectionExecutionService {
         if (!caller) throw new UnauthorizedException();
         return currentExternalActor(this.db.manager, caller.sub);
     }
-    async availableConnections(limit = 25, offset = 0): Promise<ExternalAvailableConnectionsResponse> {
+    /** The agent chat a call says it belongs to. Only the caller's own chat counts, and it never allows or refuses anything. */
+    private async agentChat(sessionId: unknown, userId: number) {
+        if (typeof sessionId !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(sessionId)) return null;
+        const chat = await this.db.getRepository(AgentSession).findOne({where:{sessionId,user:{id:userId}},relations:{agent:true,user:true},
+            select:{id:true,sessionId:true,agent:{id:true},user:{id:true}}});
+        return chat && chat.user?.id === userId ? {agentSessionId:chat.sessionId,agentId:chat.agent?.id ?? null} : null;
+    }
+    async availableConnections(limit = 25, offset = 0, filters: ExternalAvailableConnectionFilters = {}): Promise<ExternalAvailableConnectionsResponse> {
         const user = await this.actor();
         if (!user.permissions.includes('ExternalConnectionExecutionController.availableConnections')) throw new ForbiddenException();
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new BadRequestException('Invalid pagination');
+        const {id,slug,providerSlug,providerCode,ownershipType} = filters;
+        if ((id !== undefined && (!Number.isSafeInteger(id) || id <= 0)) || (ownershipType !== undefined && !['personal','shared'].includes(ownershipType)) ||
+            [slug,providerSlug,providerCode].some(v => v !== undefined && (typeof v !== 'string' || v.length > 80 || !slugPattern.test(v)))) throw new BadRequestException('Invalid connection filter');
         const slugs = resourceSlugs(user,'connection',['consume:read','consume:write']);
         const providers = resourceSlugs(user,'provider',['use']);
-        const allowedProviders = await this.db.getRepository(ExternalConnectionProvider).find({where:{isActive:true,...(providers === null ? {} : {slug:In(providers)})},select:{id:true,authenticationTypes:true}});
+        const allowedProviders = await this.db.getRepository(ExternalConnectionProvider).find({where:{isActive:true,...(providerCode === undefined ? {} : {code:providerCode}),
+            ...(providerSlug === undefined ? providers === null ? {} : {slug:In(providers)} : {slug:In(providers === null || providers.includes(providerSlug) ? [providerSlug] : [])})},select:{id:true,authenticationTypes:true}});
         // Per method, so a connection whose method was turned off is not offered.
         const where = authenticationTypes.flatMap(authenticationType => {
-            const match = {authenticationType,providerId:In(allowedProviders.filter(p=>allowsAuthentication(p,authenticationType)).map(p=>p.id))};
+            const match = {...(id === undefined ? {} : {id}),...(slug === undefined ? {} : {slug}),authenticationType,providerId:In(allowedProviders.filter(p=>allowsAuthentication(p,authenticationType)).map(p=>p.id))};
             return [
-            ...(hasCapability(user,'personal:consume:read') || hasCapability(user,'personal:consume:write') ? [{ownershipType:'personal' as const,userId:user.sub,...match}] : []),
-            {ownershipType:'shared' as const,...match,...(slugs === null ? {} : {slug:In(slugs)})},
+            ...(ownershipType !== 'shared' && (hasCapability(user,'personal:consume:read') || hasCapability(user,'personal:consume:write')) ? [{ownershipType:'personal' as const,userId:user.sub,...match}] : []),
+            ...(ownershipType !== 'personal' && (slug === undefined || slugs === null || slugs.includes(slug))
+                ? [{ownershipType:'shared' as const,...match,...(slug !== undefined || slugs === null ? {} : {slug:In(slugs)})}] : []),
             ];
         });
+        // An empty list of conditions would match every connection.
+        if (!where.length) return {records:[],meta:{totalRecords:0,limit,offset}};
         const [rows,totalRecords] = await this.db.getRepository(ExternalConnection).findAndCount({where,relations:['provider'],order:{id:'ASC'},take:limit,skip:offset});
-        return {records:rows.map(c=>({id:c.id,slug:c.slug,name:c.name,providerSlug:c.provider.slug,providerCode:c.provider.code,status:c.status,ownershipType:c.ownershipType,authenticationType:c.authenticationType,
+        return {records:rows.map(c=>({id:c.id,slug:c.slug,name:c.name,providerSlug:c.provider.slug,providerCode:c.provider.code,externalAccountName:c.externalAccountName??null,status:c.status,ownershipType:c.ownershipType,authenticationType:c.authenticationType,
             canRead:connectionAllowed(user,c,'consume:read'),canWrite:connectionAllowed(user,c,'consume:write')})),meta:{totalRecords,limit,offset}};
     }
-    async execute<T = unknown>(request: ExternalExecutionRequest, source: 'api'|'backend' = 'backend'): Promise<ExternalExecutionResponse<T>> {
+    async execute<T = unknown>(request: ExternalExecutionRequest, source: 'api'|'backend' = 'backend', agentSessionId?: string): Promise<ExternalExecutionResponse<T>> {
         validateExecutionInput(request);
         const user = await this.actor();
         if (!user.permissions.includes(executePermission)) throw new ForbiddenException();
@@ -52,10 +67,11 @@ export class ExternalConnectionExecutionService {
         const c = await this.db.getRepository(ExternalConnection).findOne({where:{id:request.connectionId},relations:['provider']});
         // For unknown/unavailable connections don't reveal existence, even in per-connection audit.
         const visible = c && (connectionAllowed(user,c,'consume:read') || connectionAllowed(user,c,'consume:write'));
+        const chat = agentSessionId === undefined ? null : await this.agentChat(agentSessionId, user.sub);
         const startedAt = new Date();
         const entry = repo.create({executionId:randomUUID(),connectionId:visible?c.id:null,providerId:visible?c.providerId:null,
             connectionSlug:visible?c.slug:null,providerSlug:visible?c.provider.slug:null,actorUserId:user.sub,apiKeyId:this.ctx.getActiveUser()?.apiKeyId??this.ctx.getActiveUser()?.portalApiKeyId??null,
-            source,correlationId:request.correlationId??null,eventType:'execute',status:'started',startedAt,tokenRefreshed:false,retryCount:0,
+            source:chat?'agent':source,agentSessionId:chat?.agentSessionId??null,agentId:chat?.agentId??null,correlationId:request.correlationId??null,eventType:'execute',status:'started',startedAt,tokenRefreshed:false,retryCount:0,
             api:null,operation:null,httpMethod:null,requestPath:null});
         await repo.save(entry);
         const base = {executionId:entry.executionId,connectionId:request.connectionId,providerCode:visible?c.provider.code:'',operation:request.operation};

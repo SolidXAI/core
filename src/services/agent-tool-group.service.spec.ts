@@ -1,5 +1,6 @@
 import { AgentToolGroupService, markToolGroupsNotConfigured } from './agent-tool-group.service';
 import { asksForTheSame, hasRequiredValues, secretKeysOf, keepFittingValues } from '../helpers/agent-tool-group-configuration';
+import { ExternalConnection } from '../entities/external-connection.entity';
 import { AgentTool } from '../entities/agent-tool.entity';
 import { CRUDService } from './crud.service';
 
@@ -233,5 +234,46 @@ describe('AgentToolGroupService delete', () => {
     it('deletes the other groups', async () => {
         await expect(serviceWith(null).delete(5)).resolves.toBe('deleted');
         await expect(serviceWith(null).deleteMany([5])).resolves.toBe('deleted');
+    });
+});
+
+describe('AgentToolGroupService shared connections', () => {
+    const connectionSchema = [{ name: 'mailbox', type: 'sharedExternalConnection', providerCode: 'google' }];
+    const shared = { ownershipType: 'shared', provider: { code: 'google', isActive: true } };
+    beforeEach(() => { jest.spyOn(CRUDService.prototype, 'update').mockImplementation(async (_id: number, dto: any) => dto); });
+    afterEach(() => jest.restoreAllMocks());
+    async function save(dto: any, connection: any = shared, group: any = { id: 5, configurationSchema: JSON.stringify(connectionSchema), configurationValues: '{"mailbox":"support-mail"}' }): Promise<any> {
+        const service: AgentToolGroupService = Object.create(AgentToolGroupService.prototype);
+        Object.assign(service, { repo: { findOne: async () => group }, entityManager: { getRepository: (entity: any) => entity === ExternalConnection ? { findOne: async () => connection } : { find: async () => [] } } });
+        return service.update(5, dto, [], true);
+    }
+    const choose = (mailbox: unknown) => ({ configurationValues: JSON.stringify({ mailbox }) });
+
+    it('accepts a shared connection of the right provider', async () => {
+        expect((await save(choose('support-mail'))).configured).toBe(true);
+    });
+    it('refuses anything else, with one answer that does not reveal personal connections', async () => {
+        const refused = 'Setting mailbox must be the slug of a shared google connection.';
+        await expect(save(choose('support-mail'), null)).rejects.toThrow(refused);
+        await expect(save(choose('support-mail'), { ...shared, ownershipType: 'personal' })).rejects.toThrow(refused);
+        await expect(save(choose('support-mail'), { ...shared, provider: { code: 'github', isActive: true } })).rejects.toThrow(refused);
+        for (const value of [12, { slug: 'support-mail' }, 'Not a slug']) await expect(save(choose(value))).rejects.toThrow(refused);
+    });
+    it('is not set up while the provider is off, and ignores whether the connection is signed in', async () => {
+        expect((await save(choose('support-mail'), { ...shared, provider: { code: 'google', isActive: false } })).configured).toBe(false);
+        expect((await save(choose('support-mail'), { ...shared, status: 'expired' })).configured).toBe(true);
+    });
+    it('is set up without a connection, unless the setting is required', async () => {
+        expect((await save({ configurationValues: '{}' }, null)).configured).toBe(true);
+        expect((await save({ configurationSchema: JSON.stringify([{ ...connectionSchema[0], required: true }]), configurationValues: '{}' }, null)).configured).toBe(false);
+    });
+    it('drops the saved connection when the provider changes, and keeps it otherwise', async () => {
+        const next = (change: any) => save({ configurationSchema: JSON.stringify([{ ...connectionSchema[0], ...change }]) });
+        expect(JSON.parse((await next({ providerCode: 'github' })).configurationValues)).toEqual({});
+        expect(JSON.parse((await next({ displayName: 'Mailbox' })).configurationValues)).toEqual({ mailbox: 'support-mail' });
+    });
+    it('refuses a connection setting without a usable provider, or with a default', async () => {
+        for (const change of [{ providerCode: undefined }, { providerCode: 'nope' }, { defaultValue: 'support-mail' }])
+            await expect(save({ configurationSchema: JSON.stringify([{ ...connectionSchema[0], ...change }]) })).rejects.toThrow('Setting mailbox');
     });
 });

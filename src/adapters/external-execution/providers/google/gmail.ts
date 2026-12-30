@@ -16,6 +16,17 @@ function validateSendBody(body: any) {
     if (Object.keys(body ?? {}).some(k => k !== 'raw' && k !== 'threadId') || typeof body?.raw !== 'string') throw new BadRequestException('Invalid Gmail send body');
 }
 
+/** A draft holds one raw message, under the same rules as sending. */
+function validateDraftBody(body: any) {
+    const message = body?.message;
+    if (Object.keys(body ?? {}).some(k => k !== 'message') || !message || typeof message !== 'object' || Array.isArray(message)) throw new BadRequestException('Invalid Gmail draft body');
+    validateSendBody(message);
+}
+/** Sends a saved draft by ID. A new message goes through `gmail.messages.send`. */
+function validateDraftSendBody(body: any) {
+    if (Object.keys(body ?? {}).some(k => k !== 'id') || typeof body?.id !== 'string' || !body.id) throw new BadRequestException('Invalid Gmail draft send body');
+}
+
 export const gmail: ExternalApiPolicy = {
     origin: 'https://gmail.googleapis.com',
     operations: [
@@ -25,10 +36,10 @@ export const gmail: ExternalApiPolicy = {
         op('gmail.messages.modify', 'POST', '/gmail/v1/users/me/messages/:id/modify', 'write', modify),
         op('gmail.drafts.list', 'GET', '/gmail/v1/users/me/drafts', 'read', draft, ['q', 'maxResults', 'pageToken', 'includeSpamTrash']),
         op('gmail.drafts.get', 'GET', '/gmail/v1/users/me/drafts/:id', 'read', draft, ['format']),
-        op('gmail.drafts.create', 'POST', '/gmail/v1/users/me/drafts', 'write', draft),
-        op('gmail.drafts.update', 'PUT', '/gmail/v1/users/me/drafts/:id', 'write', draft),
+        { ...op('gmail.drafts.create', 'POST', '/gmail/v1/users/me/drafts', 'write', draft), validateBody: validateDraftBody },
+        { ...op('gmail.drafts.update', 'PUT', '/gmail/v1/users/me/drafts/:id', 'write', draft), validateBody: validateDraftBody },
         op('gmail.drafts.delete', 'DELETE', '/gmail/v1/users/me/drafts/:id', 'write', draft),
-        op('gmail.drafts.send', 'POST', '/gmail/v1/users/me/drafts/send', 'write', draft),
+        { ...op('gmail.drafts.send', 'POST', '/gmail/v1/users/me/drafts/send', 'write', draft), validateBody: validateDraftSendBody },
         op('gmail.labels.list', 'GET', '/gmail/v1/users/me/labels', 'read', [...read, ...labels]),
         op('gmail.labels.get', 'GET', '/gmail/v1/users/me/labels/:id', 'read', [...read, ...labels]),
         op('gmail.labels.create', 'POST', '/gmail/v1/users/me/labels', 'write', labels),
