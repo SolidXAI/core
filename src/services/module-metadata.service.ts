@@ -26,6 +26,7 @@ import {
   SchematicService,
 } from '../helpers/schematic.service';
 import { CommandService } from '../helpers/command.service';
+import { SOLIDCTL_PACKAGE } from '../helpers/solidctl.helper';
 import { SolidRegistry } from '../helpers/solid-registry';
 import { CodeGenerationOptions, ModuleMetadataConfiguration } from '../interfaces';
 import { CrudHelperService } from './crud-helper.service';
@@ -543,7 +544,7 @@ export class ModuleMetadataService {
     const module = await this.findOne(moduleId);
     return this.commandService.executeCommandWithArgs({
       command: 'npx',
-      args: ['@solidxai/solidctl@latest', 'generate', 'module', `--name=${module.name}`],
+      args: [SOLIDCTL_PACKAGE, 'generate', 'module', `--name=${module.name}`],
       cwd: path.join(process.cwd(), '..'),
     });
   }

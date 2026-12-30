@@ -17,6 +17,7 @@ import { RunModulePackageBuildDto } from 'src/dtos/run-module-package-build.dto'
 import { RunModulePackageSeedDto } from 'src/dtos/run-module-package-seed.dto';
 import { ModuleMetadata } from 'src/entities/module-metadata.entity';
 import { CommandService } from 'src/helpers/command.service';
+import { SOLIDCTL_PACKAGE } from 'src/helpers/solidctl.helper';
 import { ModuleMetadataHelperService } from 'src/helpers/module-metadata-helper.service';
 import { AgentHubProcessManagerService } from 'src/services/agent-hub-process-manager.service';
 import {
@@ -562,7 +563,7 @@ export class ModulePackageService {
                 try {
                     const output = await this.commandService.executeCommandWithArgs({
                         command: 'npx',
-                        args: ['-y', '@solidxai/solidctl@latest', 'build'],
+                        args: ['-y', SOLIDCTL_PACKAGE, 'build'],
                         cwd: projectRoot,
                     });
                     outputs.push(`solidctl build [success]\n${output}`.trim());
@@ -576,7 +577,7 @@ export class ModulePackageService {
                 try {
                     const output = await this.commandService.executeCommandWithArgs({
                         command: 'npx',
-                        args: ['-y', '@solidxai/solidctl@latest', 'build', '--ui-only'],
+                        args: ['-y', SOLIDCTL_PACKAGE, 'build', '--ui-only'],
                         cwd: projectRoot,
                     });
                     outputs.push(`solidctl build --ui-only [success]\n${output}`.trim());
@@ -627,7 +628,7 @@ export class ModulePackageService {
             const seedArgs = ['seed', '--modules-to-seed', moduleName, ...(dto.prune ? ['--prune'] : [])];
             const output = await this.commandService.executeCommandWithArgs({
                 command: 'npx',
-                args: ['-y', '@solidxai/solidctl@latest', ...seedArgs],
+                args: ['-y', SOLIDCTL_PACKAGE, ...seedArgs],
                 cwd: this.getProjectRoot(),
             });
             transaction.status = ModulePackageStatus.completed;

@@ -32,6 +32,7 @@ import { DashboardUserLayout } from '../entities/dashboard-user-layout.entity';
 import { SecurityRule } from '../entities/security-rule.entity';
 import { SavedFilters } from '../entities/saved-filters.entity';
 import { CommandService } from '../helpers/command.service';
+import { SOLIDCTL_PACKAGE } from '../helpers/solidctl.helper';
 import {
   REFRESH_MODEL_COMMAND,
   REMOVE_FIELDS_COMMAND,
@@ -1237,7 +1238,7 @@ export class ModelMetadataService {
     const model = await this.findOne(modelId);
     return this.commandService.executeCommandWithArgs({
       command: 'npx',
-      args: ['@solidxai/solidctl@latest', 'generate', 'model', `--name=${model.singularName}`],
+      args: [SOLIDCTL_PACKAGE, 'generate', 'model', `--name=${model.singularName}`],
       cwd: path.join(process.cwd(), '..'),
     });
   }

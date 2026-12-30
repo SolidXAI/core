@@ -20,6 +20,7 @@ import { ModuleMetadataRepository } from "src/repository/module-metadata.reposit
 import type { ModelMetadata } from "src/entities/model-metadata.entity";
 import { DatasourceManagementService, type DatasourceRecord } from "./datasource-management.service";
 import { CommandService } from "src/helpers/command.service";
+import { SOLIDCTL_PACKAGE } from "src/helpers/solidctl.helper";
 import { FieldMetadataService } from "./field-metadata.service";
 import { ModelMetadataService } from "./model-metadata.service";
 import { ModuleMetadataService } from "./module-metadata.service";
@@ -448,31 +449,31 @@ export class DatasourceIntrospectionService {
 
         const migrationOutput = await this.commandService.executeCommandWithArgs({
             command: "npx",
-            args: ["-y", "@solidxai/solidctl@latest", "migration", "-d", datasource.name, "run"],
+            args: ["-y", SOLIDCTL_PACKAGE, "migration", "-d", datasource.name, "run"],
             cwd,
         });
         outputs.push([
-            `npx @solidxai/solidctl@latest migration -d ${datasource.name} run`,
+            `npx ${SOLIDCTL_PACKAGE} migration -d ${datasource.name} run`,
             migrationOutput,
         ].filter(Boolean).join("\n"));
 
         const buildOutput = await this.commandService.executeCommandWithArgs({
             command: "npx",
-            args: ["-y", "@solidxai/solidctl@latest", "build"],
+            args: ["-y", SOLIDCTL_PACKAGE, "build"],
             cwd,
         });
         outputs.push([
-            "npx @solidxai/solidctl@latest build",
+            `npx ${SOLIDCTL_PACKAGE} build`,
             buildOutput,
         ].filter(Boolean).join("\n"));
 
         const seedOutput = await this.commandService.executeCommandWithArgs({
             command: "npx",
-            args: ["-y", "@solidxai/solidctl@latest", "seed", "--modules-to-seed", module.name],
+            args: ["-y", SOLIDCTL_PACKAGE, "seed", "--modules-to-seed", module.name],
             cwd,
         });
         outputs.push([
-            `npx @solidxai/solidctl@latest seed --modules-to-seed ${module.name}`,
+            `npx ${SOLIDCTL_PACKAGE} seed --modules-to-seed ${module.name}`,
             seedOutput,
         ].filter(Boolean).join("\n"));
 
@@ -482,9 +483,9 @@ export class DatasourceIntrospectionService {
                 datasource: datasource.name,
                 output: outputs.join("\n\n"),
                 command: [
-                    `npx @solidxai/solidctl@latest migration -d ${datasource.name} run`,
-                    "npx @solidxai/solidctl@latest build",
-                    `npx @solidxai/solidctl@latest seed --modules-to-seed ${module.name}`,
+                    `npx ${SOLIDCTL_PACKAGE} migration -d ${datasource.name} run`,
+                    `npx ${SOLIDCTL_PACKAGE} build`,
+                    `npx ${SOLIDCTL_PACKAGE} seed --modules-to-seed ${module.name}`,
                 ].join("\n"),
                 message: `Migration, build, and seed completed successfully for datasource "${datasource.name}".`,
             },
