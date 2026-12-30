@@ -8,7 +8,7 @@ const operations = apis.flatMap(({ code, api, policy }) => policy.operations.map
 
 const SITE = 'acme.atlassian.net';
 const connection = (policy: any): any => ({ authenticationType: policy.authentication ?? 'oauth2_authorization_code', credentialFields: { site: SITE, email: 'a@example.com' } });
-const bodies: Record<string, any> = { 'gmail.messages.send': { raw: 'abc' }, 'trello.cards.create': { idList: 'L1', name: 'Card' }, 'trello.cards.update': { idList: 'L2' }, 'trello.cards.comment': { text: 'Hi' },
+const bodies: Record<string, any> = { 'gmail.messages.send': { raw: 'abc' }, 'gmail.drafts.create': { message: { raw: 'abc' } }, 'gmail.drafts.update': { message: { raw: 'abc', threadId: 't1' } }, 'gmail.drafts.send': { id: 'd1' }, 'trello.cards.create': { idList: 'L1', name: 'Card' }, 'trello.cards.update': { idList: 'L2' }, 'trello.cards.comment': { text: 'Hi' },
     'linear.issues.search': { term: 'a' }, 'linear.issues.get': { id: 'ENG-1' }, 'linear.issues.create': { teamId: 'T1', title: 'A' }, 'linear.issues.update': { id: 'ENG-1', stateId: 'S1' }, 'linear.comments.create': { issueId: 'ENG-1', body: 'Hi' } };
 const originOf = (policy: any) => typeof policy.origin === 'string' ? policy.origin : 'https://' + SITE;
 describe('provider operation catalogue', () => {
@@ -114,5 +114,13 @@ describe('provider operation catalogue', () => {
         const adapter = executionAdapter(code);
         expect(() => adapter.resolve({ connectionId: 1, operation: 'gmail.messages.list' })).toThrow('DESTINATION_NOT_ALLOWED');
         expect(adapter.forbiddenCode('{}')).toBe('PROVIDER_ACCESS_DENIED');
+    });
+    it.each([
+        ['gmail.drafts.create', undefined], ['gmail.drafts.create', {}], ['gmail.drafts.create', { raw: 'abc' }], ['gmail.drafts.create', { message: { raw: 'abc', labelIds: ['SENT'] } }],
+        ['gmail.drafts.create', { message: ['abc'] }], ['gmail.drafts.create', { id: 'x', message: { raw: 'abc' } }], ['gmail.drafts.update', { message: { threadId: 't1' } }],
+        ['gmail.drafts.send', { message: { raw: 'abc' } }], ['gmail.drafts.send', { id: 'd1', message: { raw: 'abc' } }], ['gmail.drafts.send', { id: '' }],
+    ])('refuses %s with body %j', (operation, body: any) => {
+        const params = operation === 'gmail.drafts.update' ? { id: 'd1' } : undefined;
+        expect(() => executionAdapter('google').resolve({ connectionId: 1, operation, params, body })).toThrow('Invalid Gmail');
     });
 });

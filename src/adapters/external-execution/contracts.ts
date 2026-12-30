@@ -76,7 +76,13 @@ export interface IExternalExecutionAdapter {
 
 export interface ExternalAvailableConnection {
     id: number; slug: string; name: string; providerSlug: string; providerCode: string;
+    /** The account at the provider, once connected. */
+    externalAccountName: string | null;
     status: string; ownershipType: 'personal' | 'shared'; authenticationType: 'oauth2_authorization_code' | 'api_key'; canRead: boolean; canWrite: boolean;
+}
+/** Narrows the list. A filter never adds a connection the caller may not use. */
+export interface ExternalAvailableConnectionFilters {
+    id?: number; slug?: string; providerSlug?: string; providerCode?: string; ownershipType?: 'personal' | 'shared';
 }
 export interface ExternalAvailableConnectionsResponse {
     records: ExternalAvailableConnection[];

@@ -14,6 +14,9 @@ export class ExternalConnectionActivity extends CommonEntity {
     @Column({ type: 'integer', nullable: true }) actorUserId: number | null;
     @Column({ type: 'integer', nullable: true }) apiKeyId: number | null;
     @Column({ length: 32 }) source: string;
+    /** The caller's own agent chat, when the call named one. The caller sends it, so it is a link and not proof. */
+    @Column({ type: 'varchar', nullable: true, length: 128 }) agentSessionId: string | null;
+    @Column({ type: 'integer', nullable: true }) agentId: number | null;
     @Column({ nullable: true, length: 128 }) correlationId: string | null;
     @Column({ length: 32 }) eventType: string;
     @Column({ nullable: true, length: 80 }) api: string | null;

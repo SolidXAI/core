@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { ExternalConnectionExecutionService } from './external-connection-execution.service';
 import { ExternalConnectionActivity } from '../entities/external-connection-activity.entity';
 import { ExternalConnection } from '../entities/external-connection.entity';
+import { AgentSession } from '../entities/agent-session.entity';
 import { User } from '../entities/user.entity';
 
 const request:any={connectionId:42,operation:'gmail.messages.list',query:{q:'private search terms'}};
@@ -11,12 +12,34 @@ function setup() {
     const c:any={id:42,slug:'accounts-mail',providerId:12,provider:{id:12,slug:'work-google',code:'google',isActive:true,authenticationTypes:['oauth2_authorization_code']},authenticationType:'oauth2_authorization_code',ownershipType:'shared',grantedScopes:'https://www.googleapis.com/auth/gmail.readonly'};
     const records:any[]=[];
     const activity={create:(row:any)=>row,save:jest.fn(async(row:any)=>{records.push({...row});return row;})};
-    const db:any={manager:{findOne:jest.fn(async(type:any)=>type===User?user:c)},getRepository:(type:any)=>type===ExternalConnectionActivity?activity:type===ExternalConnection?{findOne:async()=>c}:null};
+    const chats={findOne:jest.fn(async(_q:any):Promise<any>=>({sessionId:'chat-1',agent:{id:8},user:{id:1}}))};
+    const db:any={manager:{findOne:jest.fn(async(type:any)=>type===User?user:c)},getRepository:(type:any)=>type===ExternalConnectionActivity?activity:type===ExternalConnection?{findOne:async()=>c}:type===AgentSession?chats:null};
     const connections:any={executeWithCredential:jest.fn(async()=>({status:200,data:'{"messages":[{"id":"abc"}]}',refreshed:false}))};
     const svc=new ExternalConnectionExecutionService(db,connections,{getActiveUser:()=>({sub:1})} as any);
-    return {svc,user,c,records,connections,activity};
+    return {svc,user,c,records,connections,activity,chats};
 }
 describe('external connection execution orchestration',()=>{
+    it('links a call to the caller\'s own agent chat, with the agent taken from the chat',async()=>{
+        const h=setup();await h.svc.execute(request,'api','chat-1');
+        expect(h.chats.findOne.mock.calls[0][0].where).toEqual({sessionId:'chat-1',user:{id:1}});
+        for(const r of h.records)expect(r).toMatchObject({source:'agent',agentSessionId:'chat-1',agentId:8});
+    });
+    it('ignores a chat that is unknown, belongs to someone else or is malformed, and still runs the call',async()=>{
+        for(const chat of [null,{sessionId:'chat-1',agent:{id:8},user:{id:2}}]){
+            const h=setup();h.chats.findOne.mockResolvedValueOnce(chat);
+            expect(await h.svc.execute(request,'api','chat-1')).toMatchObject({ok:true});
+            expect(h.records[0]).toMatchObject({source:'api',agentSessionId:null,agentId:null});
+        }
+        const h=setup();await h.svc.execute(request,'api','bad id\n');await h.svc.execute(request,'backend');
+        expect(h.chats.findOne).not.toHaveBeenCalled();
+        expect(h.records[h.records.length-1]).toMatchObject({source:'backend',agentId:null});
+    });
+    it('gives no access through a chat',async()=>{
+        const h=setup();h.user.roles[0].permissions=h.user.roles[0].permissions.filter((p:any)=>!p.name.includes(':consume:'));
+        await expect(h.svc.execute(request,'api','chat-1')).rejects.toThrow('Connection not found');
+        expect(h.connections.executeWithCredential).not.toHaveBeenCalled();
+        expect(h.records[h.records.length-1]).toMatchObject({status:'denied',source:'agent',agentId:8});
+    });
     it('records a started audit before dispatch, returns data without secrets or raw query in audit',async()=>{
         const h=setup();
         h.connections.executeWithCredential.mockImplementationOnce(async(_r:any,_user:any,executionId:any)=>{

@@ -1,4 +1,10 @@
-type SettingDefinition = { name: string; type?: string; selectionStaticValues?: string[]; readonly?: boolean; defaultValue?: unknown };
+import { BadRequestException } from '@nestjs/common';
+import { isUsableProviderCode } from './shared-external-connection';
+
+/** A setting that holds the slug of a shared external connection. Personal connections are chosen per chat, never here. */
+export const SHARED_CONNECTION = 'sharedExternalConnection';
+
+type SettingDefinition = { name: string; type?: string; selectionStaticValues?: string[]; readonly?: boolean; defaultValue?: unknown; providerCode?: unknown };
 
 const isUnset = (value: unknown) => value === undefined || value === null || value === '';
 
@@ -23,6 +29,10 @@ function isStillOffered(setting: SettingDefinition, value: unknown): boolean {
     return (Array.isArray(value) ? value : [value]).every((item) => options.includes(String(item)));
 }
 
+/** A connection chosen for one provider is of no use to another. */
+const isSameProvider = (current: SettingDefinition | undefined, next: SettingDefinition) =>
+    next.type !== SHARED_CONNECTION || current?.providerCode === next.providerCode;
+
 /** Whether the new schema sets a read-only value that was not there before. It replaces the one people filled in. */
 function isNewlyFixed(current: SettingDefinition | undefined, next: SettingDefinition): boolean {
     if (!next.readonly || isUnset(next.defaultValue)) return false;
@@ -38,7 +48,7 @@ export function keepFittingValues(currentSchema: unknown, nextSchema: unknown, v
     const next = settingsByName(nextSchema);
     return Object.fromEntries(Object.entries(values).filter(([name, value]) => {
         const setting = next.get(name);
-        return setting !== undefined && setting.type === current.get(name)?.type && isStillOffered(setting, value)
+        return setting !== undefined && setting.type === current.get(name)?.type && isSameProvider(current.get(name), setting) && isStillOffered(setting, value)
             && !isNewlyFixed(current.get(name), setting);
     }));
 }
@@ -65,6 +75,22 @@ export function secretKeysOf(schema: unknown, savedValues: unknown): string[] {
     const keys = [...settingsByName(schema).values()].filter((setting) => setting.type === 'secret').map((setting) => values[setting.name])
         .filter((value) => typeof value === 'string' && value.length > 1 && value.startsWith('$')).map((value) => value.slice(1));
     return [...new Set<string>(keys)];
+}
+
+/** Refuses connection settings that could never work. */
+export function assertConnectionSettings(schema: unknown): void {
+    for (const setting of settingsByName(schema).values()) {
+        if (setting.type !== SHARED_CONNECTION) continue;
+        if (!isUsableProviderCode(setting.providerCode)) throw new BadRequestException(`Setting ${setting.name} needs the providerCode of a provider with operations, such as "google".`);
+        if (!isUnset(setting.defaultValue)) throw new BadRequestException(`Setting ${setting.name} is a connection and cannot have a default value.`);
+    }
+}
+
+/** The shared connections the saved values name, by setting. */
+export function sharedConnectionsOf(schema: unknown, savedValues: unknown): { name: string; providerCode: string; slug: unknown }[] {
+    const values = parseConfiguration(savedValues) ?? {};
+    return [...settingsByName(schema).values()].filter((setting) => setting.type === SHARED_CONNECTION && !isUnset(values[setting.name]))
+        .map((setting) => ({ name: setting.name, providerCode: String(setting.providerCode), slug: values[setting.name] }));
 }
 
 const TEXT_ONLY_KEYS = ['displayName', 'description', 'placeholder'];

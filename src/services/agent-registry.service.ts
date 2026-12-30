@@ -11,7 +11,7 @@ import { CreateAgentRegistryDto } from '../dtos/create-agent-registry.dto';
 import { UpdateAgentDeploymentDto } from '../dtos/update-agent-deployment.dto';
 import { markActiveAgentsDraft } from './agent-config-version.service';
 import { buildAgentConfigVersionName } from '../helpers/agent-config-version-name';
-import { normalizeAgentRequiredInputs } from '../helpers/agent-required-inputs';
+import { assertConnectionInputs, normalizeAgentRequiredInputs } from '../helpers/agent-required-inputs';
 import { ModuleMetadataHelperService } from '../helpers/module-metadata-helper.service';
 import { syncEntityTagsToModuleMetadataJson } from '../subscribers/agenthub-metadata-sync.util';
 import { SOLID_CORE_MODULE_NAME } from '../constants';
@@ -65,12 +65,20 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
     }
   }
 
+  /** Unchanged inputs are not checked again, so a tool group edited later does not block saving the agent's other fields. */
+  private async checkedInputs(value: unknown, saved?: unknown): Promise<string> {
+    const inputs = normalizeAgentRequiredInputs(value);
+    if (inputs !== saved) await assertConnectionInputs(this.entityManager, inputs);
+    return inputs;
+  }
+
   override async create(createDto: any, files: Express.Multer.File[] = [], solidRequestContext: any = {}): Promise<AgentRegistry> {
     assertNotReservedName(createDto?.name);
     if (createDto?.isBuiltin === true || createDto?.isBuiltin === 'true') {
       throw new ForbiddenException('Built-in agents cannot be created via API.');
     }
-    return super.create({ ...createDto, fastModelKey: createDto.fastModelKey ?? "", isBuiltin: false, requiredInputs: normalizeAgentRequiredInputs(createDto.requiredInputs), configVersion: 1 }, files, solidRequestContext);
+    const requiredInputs = await this.checkedInputs(createDto.requiredInputs);
+    return super.create({ ...createDto, fastModelKey: createDto.fastModelKey ?? "", isBuiltin: false, requiredInputs, configVersion: 1 }, files, solidRequestContext);
   }
 
   override async createMany(createDtos: any[], solidRequestContext: any = {}): Promise<AgentRegistry[]> {
@@ -78,7 +86,9 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
     if (createDtos.some((dto) => dto?.isBuiltin === true || dto?.isBuiltin === 'true')) {
       throw new ForbiddenException('Built-in agents cannot be created via API.');
     }
-    return super.createMany(createDtos.map((dto) => ({ ...dto, isBuiltin: false, requiredInputs: normalizeAgentRequiredInputs(dto.requiredInputs), configVersion: 1 })), solidRequestContext);
+    const dtos = [];
+    for (const dto of createDtos) dtos.push({ ...dto, isBuiltin: false, requiredInputs: await this.checkedInputs(dto.requiredInputs), configVersion: 1 });
+    return super.createMany(dtos, solidRequestContext);
   }
 
   override async update(id: number, updateDto: any, files: Express.Multer.File[] = [], isPartialUpdate = false, solidRequestContext: any = {}, isUpdate = false): Promise<AgentRegistry> {
@@ -118,7 +128,7 @@ export class AgentRegistryService extends CRUDService<AgentRegistry> implements 
         throw new ForbiddenException(`Cannot mark an ordinary agent as built-in.`);
       }
     }
-    if ('requiredInputs' in changes) changes.requiredInputs = normalizeAgentRequiredInputs(changes.requiredInputs);
+    if ('requiredInputs' in changes) changes.requiredInputs = await this.checkedInputs(changes.requiredInputs, existing.requiredInputs);
     const saved = await super.update(id, changes, files, isPartialUpdate, solidRequestContext, isUpdate);
     if ('tagsCommand' in changes) {
       const agent = await this.repo.findOne({ where: { id: saved.id }, relations: { module: true, tags: true } });
