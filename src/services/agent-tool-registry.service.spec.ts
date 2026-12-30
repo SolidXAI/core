@@ -84,3 +84,9 @@ it('refuses to publish a tool while its group is not configured', async () => {
   row.toolGroup.configured = true;
   expect((await service.update(1, { status: 'active', checksum } as any)).status).toBe('active');
 });
+
+it('sends a new display name on as it is, without a checksum', async () => {
+  const { service } = fixture();
+  expect(await service.update(1, { displayName: 'Probe' } as any, [], true)).toEqual({ id: 1, displayName: 'Probe' });
+  expect(await service.update(1, { displayName: 'Probe', description: 'New' } as any, [], true)).toMatchObject({ checksum });
+});

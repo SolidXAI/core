@@ -9855,6 +9855,30 @@
             "isPrimaryKey": false
           },
           {
+            "name": "displayName",
+            "displayName": "Display Name",
+            "description": "Name people see. Made from the technical name when empty.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": true,
+            "defaultValue": null,
+            "min": null,
+            "max": null,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "isUserKey": false,
+            "enableAuditTracking": true,
+            "isPrimaryKey": false
+          },
+          {
             "name": "iconName",
             "displayName": "Icon",
             "description": "Material Symbol name used to represent this registry item.",
@@ -10139,6 +10163,30 @@
             "regexPatternNotMatchingErrorMsg": null,
             "required": true,
             "unique": true,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "isUserKey": false,
+            "enableAuditTracking": true,
+            "isPrimaryKey": false
+          },
+          {
+            "name": "displayName",
+            "displayName": "Display Name",
+            "description": "Name people see. Made from the technical name when empty.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": true,
+            "defaultValue": null,
+            "min": null,
+            "max": null,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "required": false,
+            "unique": false,
             "index": false,
             "private": false,
             "encrypt": false,
@@ -28875,6 +28923,14 @@
           {
             "type": "field",
             "attrs": {
+              "name": "displayName",
+              "isSearchable": true,
+              "sortable": true
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
               "name": "iconName",
               "label": "Icon",
               "isSearchable": false,
@@ -29041,6 +29097,12 @@
                         "type": "field",
                         "attrs": {
                           "name": "name"
+                        }
+                      },
+                      {
+                        "type": "field",
+                        "attrs": {
+                          "name": "displayName"
                         }
                       },
                       {
@@ -29905,6 +29967,14 @@
           {
             "type": "field",
             "attrs": {
+              "name": "displayName",
+              "isSearchable": true,
+              "sortable": true
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
               "name": "iconName",
               "label": "Icon",
               "isSearchable": false,
@@ -30053,6 +30123,12 @@
                             "type": "field",
                             "attrs": {
                               "name": "name"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "displayName"
                             }
                           },
                           {

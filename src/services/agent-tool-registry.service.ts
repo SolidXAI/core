@@ -12,6 +12,7 @@ import { AgentTool } from '../entities/agent-tool.entity';
 import { AgentConfigCatalogService } from './agent-config-version.service';
 import { AgentToolRegistry } from '../entities/agent-tool-registry.entity';
 import { AgentToolRegistryRepository } from '../repository/agent-tool-registry.repository';
+import { changesOnlyDisplayName } from '../helpers/display-name-update';
 import { CreateAgentToolRegistryDto } from '../dtos/create-agent-tool-registry.dto';
 import { UpdateAgentToolRegistryDto } from '../dtos/update-agent-tool-registry.dto';
 
@@ -223,6 +224,10 @@ export class AgentToolRegistryService extends AgentConfigCatalogService<AgentToo
     solidRequestContext: any = {},
     isUpdate = false,
   ): Promise<AgentToolRegistry> {
+    // Sent on as it is: a checksum added here would make it look like a change to the tool.
+    if (changesOnlyDisplayName(dtoAsSent, isPartialUpdate, files)) {
+      return super.update(id, dtoAsSent, files, isPartialUpdate, solidRequestContext, isUpdate);
+    }
     const updateDto = this.withTrimmedSource(dtoAsSent);
     const existing = await this.repo.findOne({ where: { id }, relations: { toolGroup: true } });
     const changed = existing && ['sourceCode', 'name', 'type', 'description'].some(

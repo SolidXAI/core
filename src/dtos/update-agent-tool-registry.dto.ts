@@ -15,6 +15,11 @@ export class UpdateAgentToolRegistryDto {
     @ApiProperty()
     name: string;
 
+    @IsOptional()
+    @IsString()
+    @ApiProperty({ required: false, nullable: true, description: "Name people see. Made from the technical name when empty." })
+    displayName?: string | null;
+
     @IsNotEmpty()
     @IsOptional()
     @IsString()

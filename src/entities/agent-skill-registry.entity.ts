@@ -10,6 +10,10 @@ export class AgentSkillRegistry extends CommonEntity {
     @Column({ type: "varchar" })
     name: string;
 
+    /** Name people see. When empty, the UI makes one from `name`: "search_issues" is shown as "Search Issues". */
+    @Column({ type: "varchar", nullable: true })
+    displayName?: string | null;
+
     @Column({ type: "varchar", default: "custom" })
     type: string = "custom";
 

@@ -197,6 +197,7 @@ export class AgentToolRegistrySubscriber implements EntitySubscriberInterface<Ag
             await fs.writeFile(path.join(sourceDirectory, `${tool.name}.py`), tool.sourceCode ?? '');
             const entry = {
                 name: tool.name,
+                displayName: tool.displayName,
                 type: tool.type,
                 iconName: tool.iconName,
                 description: tool.description,
