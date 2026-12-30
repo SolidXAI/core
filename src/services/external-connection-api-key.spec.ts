@@ -11,6 +11,8 @@ import { ExternalAuthenticationAdapterFactory } from '../factories/external-auth
 import { OAuth2AuthenticationAdapter, validateExternalOAuthUrl } from '../adapters/external-authentication/oauth2-authentication.adapter';
 import { apiKeyAdapters, builtInAdapters } from '../adapters/external-authentication/providers';
 import { authenticationTypesTransformer } from '../adapters/external-authentication/authentication-types';
+import { definition as atlassian } from '../adapters/external-authentication/providers/atlassian/definition';
+import { definition as trello } from '../adapters/external-authentication/providers/trello/definition';
 import { definition as github } from '../adapters/external-authentication/providers/github/definition';
 import { staticExternalPermissions } from '../helpers/external-connection-permissions';
 
@@ -105,10 +107,14 @@ describe('provider authentication methods', () => {
         for (const bad of [null, '', 'api_key', '{}', '["other"]']) expect(authenticationTypesTransformer.from(bad)).toEqual([]);
     });
     it.each(Object.keys(apiKeyAdapters))('%s verifies keys only on its own hosts, over a header', code => {
-        const definition = (builtInAdapters[code] as any).capabilities, key = definition.apiKey, verify = validateExternalOAuthUrl(key.verify.url);
+        const definition = (builtInAdapters[code] as any).capabilities, key = definition.apiKey;
+        // A site is limited to the provider's own domain instead of a fixed host.
+        const site = key.fields?.find((f: any) => f.type === 'site');
+        if (site) return expect(site.hostSuffix).toBe('.atlassian.net');
+        const verify = validateExternalOAuthUrl(key.verify.url);
         expect([definition.baseUrl, definition.profileUrl].map(u => new URL(u).host)).toContain(verify.host);
         expect(verify.search).toBe('');
-        expect(apiKeyAdapters[code].headers('k')).toEqual({ [key.header.name]: (key.header.prefix ?? '') + 'k' });
+        if (!key.fields) expect(apiKeyAdapters[code].headers('k')).toEqual({ [key.header.name]: (key.header.prefix ?? '') + 'k' });
     });
     it('has a key adapter for every definition that offers keys, and no others', () => {
         const offered = Object.entries(builtInAdapters).filter(([, a]) => (a as any).capabilities.apiKey).map(([code]) => code);
@@ -283,5 +289,148 @@ describe('API key connections', () => {
         await expect(h.svc.test(c.id, actor)).rejects.toThrow();
         const rows = [...h.table(ExternalConnectionActivity).values()];
         expect(rows[rows.length - 1]).toMatchObject({ status: 'failed', errorCode: 'LIFECYCLE_FAILED', errorMessage: null });
+    });
+});
+
+describe('keys that need a site and an email (Atlassian)', () => {
+    const SITE = 'acme.atlassian.net', EMAIL = 'me@example.com', values = { site: SITE, email: EMAIL };
+    const basic = (key: string, email = EMAIL) => 'Basic ' + Buffer.from(email + ':' + key).toString('base64');
+    const setup = async () => {
+        const h = harness(), p = await h.svc.createProvider({ name: 'Atlassian', code: 'atlassian', baseUrl: atlassian.baseUrl, authenticationTypes: ['api_key'] }, actor);
+        const c = await h.svc.createConnection({ name: 'Jira', providerId: p.id }, actor);
+        return { h, c, enter: (fields?: any, secret = KEY) => h.svc.setCredential(c.id, { secret, ...(fields === undefined ? {} : { fields }) }, actor) };
+    };
+    const search = (h: ReturnType<typeof harness>, connectionId: number) => {
+        h.table(ExternalConnectionActivity).set(999, { executionId: 'run', actorUserId: 1, connectionId, status: 'started', operation: 'jira.issues.search' });
+        return h.svc.executeWithCredential({ connectionId, operation: 'jira.issues.search', query: { jql: 'project = A' } } as any, 1, 'run');
+    };
+    beforeEach(() => get.mockResolvedValue({ data: { accountId: 'acc-1', displayName: 'Me' } }));
+
+    it.each([SITE, 'https://acme.atlassian.net/', 'https://ACME.atlassian.net/jira/software/projects/A?x=1'])('verifies on the site %s and stores only its host', async site => {
+        const { h, c, enter } = await setup();
+        expect(await enter({ site, email: ' ' + EMAIL + ' ' })).toMatchObject({ status: 'connected', externalAccountId: 'acc-1', externalAccountName: 'Me', credentialFields: values });
+        expect(get).toHaveBeenCalledWith('https://acme.atlassian.net/rest/api/3/myself', expect.objectContaining({ maxRedirects: 0, headers: { Accept: 'application/json', Authorization: basic(KEY) } }));
+        expect((await h.svc.status(c.id, actor) as any).apiKey.fields.map((f: any) => f.name)).toEqual(['site', 'email']);
+        const log = JSON.stringify([...h.table(ExternalConnectionActivity).values()]);
+        for (const text of [KEY, EMAIL, SITE, basic(KEY).slice(6)]) expect(log).not.toContain(text);
+    });
+    it.each(['', 'atlassian.net', '.atlassian.net', 'acme', 'evil.example', 'acme.atlassian.net.evil.example', 'evilatlassian.net', 'a.b.atlassian.net', 'http://acme.atlassian.net', 'https://x:y@acme.atlassian.net',
+        'acme.atlassian.net:8443', 'https://evil.example/acme.atlassian.net', 'https://evil.example#.atlassian.net', 'https://evil.example\\.atlassian.net', '169.254.169.254', '-a.atlassian.net', 5, null, ['acme.atlassian.net']])('never sends the token to %j', async site => {
+        const { h, enter } = await setup();
+        await expect(enter({ site, email: EMAIL })).rejects.toThrow('Enter a valid Site URL');
+        expect(get).not.toHaveBeenCalled();
+        expect(h.table(ExternalConnectionCredential).size).toBe(0);
+    });
+    it('requires every declared field and accepts no others', async () => {
+        const { enter } = await setup();
+        for (const fields of [undefined, {}, { email: EMAIL }, { site: SITE }, { site: SITE, email: 'me' }, { site: SITE, email: 'a:b@example.com' }, { site: SITE, email: 'a\n@example.com' }, { ...values, header: 'x' }, [values], 'x'])
+            await expect(enter(fields)).rejects.toMatchObject({ status: 400 });
+        const h = harness(), { c } = await pending(h);
+        await expect(h.svc.setCredential(c.id, { secret: KEY, fields: { site: SITE } }, actor)).rejects.toThrow('unsupported fields');
+        expect(get).not.toHaveBeenCalled();
+    });
+    it('keeps the site for good, but lets the email change with the token', async () => {
+        const { h, c, enter } = await setup();
+        await enter(values);
+        await enter(undefined, NEXT);
+        expect(get).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ headers: expect.objectContaining({ Authorization: basic(NEXT) }) }));
+        expect(await enter({ email: 'new@example.com' })).toMatchObject({ credentialFields: { site: SITE, email: 'new@example.com' } });
+        await expect(enter({ site: 'other.atlassian.net' })).rejects.toThrow('Site URL cannot be changed');
+        await h.svc.revoke(c.id, actor);
+        expect((await h.svc.status(c.id, actor)).credentialFields).toEqual({ site: SITE });
+        await expect(enter({ site: 'other.atlassian.net', email: EMAIL })).rejects.toThrow('Site URL cannot be changed');
+        await expect(enter({ email: EMAIL })).resolves.toMatchObject({ status: 'connected' });
+    });
+    it('stores nothing when refused, and says when the site does not exist', async () => {
+        const { h, c, enter } = await setup();
+        for (const [status, message] of [[401, 'did not accept'], [404, 'No supported site']] as const) {
+            get.mockRejectedValueOnce(refused(status));
+            await expect(enter(values)).rejects.toThrow(message);
+        }
+        expect((await h.svc.status(c.id, actor)).credentialFields).toBeNull();
+        await expect(enter({ site: 'right.atlassian.net', email: EMAIL })).resolves.toMatchObject({ credentialFields: { site: 'right.atlassian.net' } });
+    });
+    it('tests and runs operations on the stored site with Basic authentication', async () => {
+        const { h, c, enter } = await setup();
+        await enter(values);
+        await expect(h.svc.test(c.id, actor)).resolves.toMatchObject({ ok: true });
+        await expect(search(h, c.id)).resolves.toMatchObject({ status: 200 });
+        expect(request.mock.calls[0][0]).toMatchObject({ url: 'https://acme.atlassian.net/rest/api/3/search/jql?jql=project+%3D+A', headers: { Authorization: basic(KEY) } });
+        request.mockResolvedValueOnce({ status: 200, data: JSON.stringify({ echo: basic(KEY) }), headers: {} });
+        await expect(search(h, c.id)).rejects.toThrow('PROVIDER_ERROR');
+    });
+    it('treats an anonymous answer from Jira as a rejected token', async () => {
+        const { h, c, enter } = await setup();
+        await enter(values);
+        request.mockResolvedValueOnce({ status: 200, data: '{"values":[]}', headers: { 'x-seraph-loginreason': 'AUTHENTICATED_FAILED' } });
+        await expect(search(h, c.id)).resolves.toMatchObject({ status: 401, rejected: true });
+        expect(await h.svc.status(c.id, actor)).toMatchObject({ status: 'expired' });
+    });
+});
+describe('Trello key and token', () => {
+    const APP = 'app-key-1', header = `OAuth oauth_consumer_key="${APP}", oauth_token="${KEY}"`;
+    const setup = async () => {
+        const h = harness(), p = await h.svc.createProvider({ name: 'Trello', code: 'trello', baseUrl: trello.baseUrl, authenticationTypes: ['api_key'] }, actor);
+        const c = await h.svc.createConnection({ name: 'Trello', providerId: p.id }, actor);
+        get.mockResolvedValue({ data: { id: 'm1', fullName: 'Me' } });
+        return { h, c, enter: (apiKey: any = APP, secret = KEY) => h.svc.setCredential(c.id, { secret, fields: { apiKey } }, actor) };
+    };
+    const list = (h: ReturnType<typeof harness>, connectionId: number) => {
+        h.table(ExternalConnectionActivity).set(999, { executionId: 'run', actorUserId: 1, connectionId, status: 'started', operation: 'trello.boards.list' });
+        return h.svc.executeWithCredential({ connectionId, operation: 'trello.boards.list' } as any, 1, 'run');
+    };
+    it('sends both in one header to Trello only', async () => {
+        const { h, c, enter } = await setup();
+        expect(await enter()).toMatchObject({ status: 'connected', externalAccountId: 'm1', externalAccountName: 'Me', credentialFields: { apiKey: APP } });
+        expect(get).toHaveBeenCalledWith('https://api.trello.com/1/members/me', expect.objectContaining({ headers: { Accept: 'application/json', Authorization: header } }));
+        await expect(list(h, c.id)).resolves.toMatchObject({ status: 200 });
+        expect(request.mock.calls[0][0]).toMatchObject({ url: 'https://api.trello.com/1/members/me/boards', headers: { Authorization: header } });
+    });
+    it('refuses values that could change the header', async () => {
+        const { enter } = await setup();
+        for (const key of ['', 'a"b', 'a, b', 'a\nb', 'a b', 5]) await expect(enter(key)).rejects.toThrow('Enter a valid API key');
+        for (const token of ['a"b', 'a\\b']) await expect(enter(APP, token)).rejects.toThrow('did not accept');
+        expect(get).not.toHaveBeenCalled();
+    });
+    it('expires on a dead token, but not when the account lacks a permission', async () => {
+        const { h, c, enter } = await setup();
+        await enter();
+        request.mockResolvedValueOnce({ status: 401, data: 'unauthorized permission requested', headers: {} });
+        await expect(list(h, c.id)).resolves.toMatchObject({ status: 403, rejected: false });
+        expect(await h.svc.status(c.id, actor)).toMatchObject({ status: 'connected' });
+        request.mockResolvedValueOnce({ status: 401, data: 'invalid token', headers: {} });
+        await expect(list(h, c.id)).resolves.toMatchObject({ status: 401, rejected: true });
+        expect(await h.svc.status(c.id, actor)).toMatchObject({ status: 'expired' });
+    });
+});
+describe('Linear personal API keys', () => {
+    it('sends the key without Bearer, verifies it with a query and keeps the connection when a scope is missing', async () => {
+        const h = harness(), p = await h.svc.createProvider({ name: 'Linear', code: 'linear', baseUrl: 'https://api.linear.app/', authenticationTypes: ['api_key'] }, actor);
+        const c = await h.svc.createConnection({ name: 'Linear', providerId: p.id }, actor);
+        post.mockResolvedValue({ data: { data: { viewer: { id: 'u1', name: 'Me', organization: { name: 'Acme' } } } } });
+        expect(await h.svc.setCredential(c.id, { secret: KEY }, actor)).toMatchObject({ status: 'connected', externalAccountId: 'u1', externalAccountName: 'Me @ Acme' });
+        expect(post).toHaveBeenCalledWith('https://api.linear.app/graphql', { query: expect.stringContaining('viewer') }, expect.objectContaining({ maxRedirects: 0, headers: { Authorization: KEY } }));
+        const create = () => {
+            h.table(ExternalConnectionActivity).set(999, { executionId: 'run', actorUserId: 1, connectionId: c.id, status: 'started', operation: 'linear.issues.create' });
+            return h.svc.executeWithCredential({ connectionId: c.id, operation: 'linear.issues.create', body: { teamId: 'T1', title: 'A' } } as any, 1, 'run');
+        };
+        const answer = (code: string) => request.mockResolvedValueOnce({ status: 200, data: JSON.stringify({ errors: [{ extensions: { code } }] }), headers: {} });
+        answer('FORBIDDEN');
+        await expect(create()).resolves.toMatchObject({ status: 403, rejected: false });
+        expect(request.mock.calls[0][0]).toMatchObject({ url: 'https://api.linear.app/graphql', method: 'POST', headers: { Authorization: KEY } });
+        answer('AUTHENTICATION_ERROR');
+        await expect(create()).resolves.toMatchObject({ status: 401, rejected: true });
+        expect(await h.svc.status(c.id, actor)).toMatchObject({ status: 'expired' });
+    });
+});
+describe('Slack user tokens', () => {
+    it('identifies the same account as OAuth and refuses bot tokens and failed answers', async () => {
+        const profile = () => apiKeyAdapters.slack.profile(null, KEY);
+        get.mockResolvedValueOnce({ data: { ok: true, team_id: 'T1', user_id: 'U1', user: 'me', team: 'Acme' } });
+        await expect(profile()).resolves.toEqual({ id: 'T1:U1', name: 'me @ Acme' });
+        for (const data of [{ ok: true, team_id: 'T1', user_id: 'U1', bot_id: 'B1' }, { ok: false, error: 'invalid_auth' }]) {
+            get.mockResolvedValueOnce({ data });
+            await expect(profile()).rejects.toThrow();
+        }
     });
 });

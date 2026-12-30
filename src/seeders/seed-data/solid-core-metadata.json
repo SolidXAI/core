@@ -13945,6 +13945,19 @@
             "defaultValue": "oauth2_authorization_code"
           },
           {
+            "name": "credentialFields",
+            "displayName": "Credential Fields",
+            "type": "json",
+            "ormType": "simple-json",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
+          },
+          {
             "name": "ownershipType",
             "displayName": "Ownership",
             "type": "selectionStatic",

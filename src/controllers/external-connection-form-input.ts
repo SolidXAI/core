@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 
 const providerFields = ['name', 'slug', 'code', 'description', 'authenticationType', 'authenticationTypes', 'clientId', 'clientSecret', 'authorizationUrl', 'tokenUrl', 'revocationUrl', 'profileUrl', 'baseUrl', 'scopes', 'isActive'];
-const connectionFields = ['name', 'slug', 'providerId', 'ownershipType', 'authenticationType', 'status', 'grantedScopes', 'externalAccountId', 'externalAccountName', 'lastConnectedAt', 'lastError'];
+const connectionFields = ['name', 'slug', 'providerId', 'ownershipType', 'authenticationType', 'credentialFields', 'status', 'grantedScopes', 'externalAccountId', 'externalAccountName', 'lastConnectedAt', 'lastError'];
 
 /** Only the native SolidX multipart form uses coercion; JSON API validation remains strict. */
 export function externalFormInput(body: any, kind: 'provider' | 'connection', update: boolean) {

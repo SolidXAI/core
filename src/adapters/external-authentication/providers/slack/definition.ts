@@ -14,4 +14,13 @@ export const definition: ProviderDefinition = {
     callbackNote: "Slack requires HTTPS redirect URLs for distributed apps. Use the exact registered HTTPS development endpoint if localhost is rejected.",
 
     },
+    apiKey: {
+        label: "User OAuth token",
+        header: { name: "Authorization", prefix: "Bearer " },
+        verify: { url: "https://slack.com/api/auth.test" },
+        guide: {
+            url: "https://api.slack.com/apps", linkLabel: "Open Slack API apps",
+            text: "Open your Slack app → OAuth & Permissions, add the user token scopes you need, then Install to Workspace (or Reinstall). Copy the User OAuth Token that starts with xoxp-. Do not use the Bot User OAuth Token (xoxb-).",
+        },
+    },
 };

@@ -77,7 +77,7 @@ export class ExternalConnectionExecutionService {
             if (attempted) Object.assign(entry,{api:attempted.api,operation:attempted.operation.name,httpMethod:attempted.operation.method,requestPath:attempted.operation.template});
             if (!providerAllowed(user,c.provider,'use')) throw new ForbiddenException('PERMISSION_DENIED');
             if (!connectionMethodActive(c.provider,c)) throw new ForbiddenException('PROVIDER_DISABLED');
-            const resolved=adapter.resolve(request);
+            const resolved=adapter.resolve(request,c);
             access=resolved.operation.access;
             if (!connectionAllowed(user,c,'consume:'+access as 'consume:read'|'consume:write')) throw new ForbiddenException('PERMISSION_DENIED');
             // An OAuth grant always records its scopes; an API key never does.

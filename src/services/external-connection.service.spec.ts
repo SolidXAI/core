@@ -89,7 +89,7 @@ describe('Pass 1 external connections', () => {
     it('exposes only built-in definitions and setup guidance to administrators', () => {
         const h = harness();
         const definitions = h.svc.providerDefinitions(actor);
-        expect(definitions.map(p => p.code)).toEqual(['google', 'microsoft', 'facebook', 'linkedin', 'x', 'github', 'slack', 'atlassian']);
+        expect(definitions.map(p => p.code)).toEqual(['google', 'microsoft', 'facebook', 'linkedin', 'x', 'github', 'slack', 'atlassian', 'trello', 'linear']);
         for (const p of definitions) {
             expect(p.guide.docs).toMatch(/^https:\/\//);
             expect(p).not.toHaveProperty('clientSecret');
@@ -162,7 +162,7 @@ describe('Pass 1 external connections', () => {
         await expect(h.svc.test(c.id, actor)).resolves.toMatchObject({ ok: true });
         cred = [...h.table(ExternalConnectionCredential).values()][0];
         expect(enc.decrypt(cred.refreshToken)).toBe('rotated-refresh');
-        expect(h.oauth.profile).toHaveBeenLastCalledWith(expect.anything(), 'rotated-access');
+        expect(h.oauth.profile).toHaveBeenLastCalledWith(expect.anything(), 'rotated-access', undefined);
         expect(h.m.findOne).toHaveBeenCalledWith(ExternalConnection, expect.objectContaining({ lock: { mode: 'pessimistic_write' } }));
         await expect(h.svc.revoke(c.id, actor)).resolves.toMatchObject({ ok: true, status: 'revoked' });
         expect(h.oauth.revoke).toHaveBeenCalledWith(expect.anything(), 'rotated-refresh', 'client-secret');

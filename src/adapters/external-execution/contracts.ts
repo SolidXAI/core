@@ -1,3 +1,6 @@
+import type { ExternalAuthenticationType } from '../external-authentication/authentication-types';
+import type { ExternalConnection } from '../../entities/external-connection.entity';
+
 export type ExternalHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD';
 export type ExternalQueryValue = string | number | boolean;
 export interface ExternalExecutionRequest {
@@ -34,8 +37,17 @@ export interface ExternalOperation {
     query?: readonly string[];
     /** Extra check on the JSON body. Throws when it is not acceptable. */
     validateBody?(body: unknown): void;
+    /** Builds what is sent from what the caller gave, for APIs such as GraphQL. Throws when that is not acceptable. */
+    toBody?(body: unknown): unknown;
 }
-export interface ExternalApiPolicy { origin: string; operations: readonly ExternalOperation[] }
+export interface ExternalApiPolicy {
+    /** One fixed address, or the site the connection stores in this key field. */
+    origin: string | { siteField: string };
+    /** Set when the API accepts only one of the provider's methods. */
+    authentication?: ExternalAuthenticationType;
+    operations: readonly ExternalOperation[];
+}
+export interface ExternalAnswer { status: number; headers: Record<string, unknown>; body?: string }
 /** What one provider allows, and how it differs from the others. */
 export interface ProviderExecution {
     /** By API name, which is recorded in the activity log. */
@@ -44,16 +56,20 @@ export interface ProviderExecution {
     headers?: Readonly<Record<string, string>>;
     /** Whether a 2xx answer still reports a failure. */
     isApplicationError?(data: unknown): boolean;
+    /** The status an answer stands for, where the provider's own is misleading. 401 means the credential was not accepted, 403 that it may not do this. */
+    statusOf?(answer: ExternalAnswer): number;
     /** Why the provider answered 403, if its raw body says so. */
     forbiddenCode?(body: string | undefined): ExternalExecutionErrorCode | undefined;
 }
 export interface ResolvedExternalRequest { url: URL; api: string; operation: ExternalOperation; body?: string; timeoutMs: number; headers: Record<string, string> }
 export interface IExternalExecutionAdapter {
     /** The listed operation with this name, whether or not the caller may use it. */
-    find(name: string): { api: string; origin: string; operation: ExternalOperation } | undefined;
-    resolve(request: ExternalExecutionRequest): ResolvedExternalRequest;
+    find(name: string): { api: string; policy: ExternalApiPolicy; operation: ExternalOperation } | undefined;
+    /** The connection supplies its method and site. Without it, only APIs that need neither can be resolved. */
+    resolve(request: ExternalExecutionRequest, connection?: Pick<ExternalConnection, 'authenticationType' | 'credentialFields'>): ResolvedExternalRequest;
     allowsScopes(operation: ExternalOperation, grantedScopes: string): boolean;
     isApplicationError(data: unknown): boolean;
+    statusOf(answer: ExternalAnswer): number;
     /** Why the provider answered 403, from its raw response body. */
     forbiddenCode(body: string | undefined): ExternalExecutionErrorCode;
 }

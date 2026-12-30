@@ -10,8 +10,10 @@ import { definition as x } from './providers/x/definition';
 import { definition as github } from './providers/github/definition';
 import { definition as slack } from './providers/slack/definition';
 import { definition as atlassian } from './providers/atlassian/definition';
+import { definition as trello } from './providers/trello/definition';
+import { definition as linear } from './providers/linear/definition';
 
-export const providerDefinitions = { google, microsoft, facebook, linkedin, x, github, slack, atlassian };
+export const providerDefinitions = { google, microsoft, facebook, linkedin, x, github, slack, atlassian, trello, linear };
 export type BuiltInProvider = Exclude<keyof typeof providerDefinitions, 'google'>;
 export const builtInPolicies = Object.fromEntries(Object.entries(providerDefinitions).filter(([code]) => code !== 'google').map(([code, p]) => [code, { auth: p.authorizationUrl, token: p.tokenUrl, profile: p.profileUrl, base: p.baseUrl, scopes: p.requiredScopes, pkce: p.pkce, refresh: p.refresh }])) as Record<BuiltInProvider, { auth: string; token: string; profile: string; base: string; scopes: string[]; pkce: boolean; refresh: ProviderDefinition['refresh'] }>;
 export function providerPolicy(code: string): ProviderDefinition | undefined {

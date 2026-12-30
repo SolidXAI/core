@@ -17,6 +17,7 @@ import { ExternalOAuthError, ExternalOAuthTokens, validateExternalOAuthUrl } fro
 
 import { providerDefinitions, providerPolicy, supportedAuthenticationTypes, validateProviderPolicy } from '../adapters/external-authentication/provider-policy';
 import { allowsAuthentication, API_KEY, authenticationTypes, connectionMethodActive, ExternalAuthenticationType, isAuthenticationType, OAUTH } from '../adapters/external-authentication/authentication-types';
+import { credentialFields, fixedCredentialFields } from '../adapters/external-authentication/credential-fields';
 import { ApiKeyAuthenticationAdapter } from '../adapters/external-authentication/api-key-authentication.adapter';
 import { ExternalAuthenticationAdapterFactory } from '../factories/external-authentication-adapter.factory';
 
@@ -68,7 +69,7 @@ function allowedTypes(value: unknown, code: string): ExternalAuthenticationType[
 /** Where to get a key and what the provider calls it. */
 function apiKeyGuide(code: string) {
     const key = providerPolicy(code)?.apiKey;
-    return key ? { label: key.label, guide: key.guide } : null;
+    return key ? { label: key.label, guide: key.guide, fields: key.fields ?? [] } : null;
 }
 const rejectedMessage = (c: ExternalConnection) => c.authenticationType === API_KEY
     ? 'The provider rejected this key; enter a new key' : 'The provider rejected this grant; reconnect to authorise again';
@@ -76,7 +77,8 @@ const UNAVAILABLE = 'Provider is unavailable';
 /** Why a lifecycle action failed, for the activity log. Only fixed codes and our own messages, never provider text. */
 type LifecycleFailure = { errorCode?: string; errorMessage?: string };
 function providerFailureCode(e: unknown) {
-    return e instanceof ExternalOAuthError && e.reason === 'invalid_grant' ? 'CREDENTIAL_REJECTED' : 'PROVIDER_ERROR';
+    return e instanceof ExternalOAuthError && e.reason === 'invalid_grant' ? 'CREDENTIAL_REJECTED'
+        : e instanceof ExternalOAuthError && e.reason === 'unknown_site' ? 'SITE_NOT_FOUND' : 'PROVIDER_ERROR';
 }
 function lifecycleErrorCode(e: unknown) {
     return e instanceof BadRequestException ? (e.message === UNAVAILABLE ? 'PROVIDER_DISABLED' : 'INVALID_REQUEST') : e instanceof ForbiddenException ? 'PERMISSION_DENIED'
@@ -104,7 +106,7 @@ function providerView(p: ExternalConnectionProvider) {
         profileUrl: p.profileUrl, baseUrl: p.baseUrl, scopes: p.scopes, isActive: p.isActive };
 }
 function connectionView(c: ExternalConnection) {
-    return { id: c.id, name: c.name, slug: c.slug, providerId: c.providerId, provider: c.provider ? { id: c.provider.id, name: c.provider.name, slug: c.provider.slug, code: c.provider.code } : undefined, authenticationType: c.authenticationType, ownershipType: c.ownershipType, userId: c.userId,
+    return { id: c.id, name: c.name, slug: c.slug, providerId: c.providerId, provider: c.provider ? { id: c.provider.id, name: c.provider.name, slug: c.provider.slug, code: c.provider.code } : undefined, authenticationType: c.authenticationType, credentialFields: c.credentialFields ?? null, ownershipType: c.ownershipType, userId: c.userId,
         status: c.status, grantedScopes: c.grantedScopes, externalAccountId: c.externalAccountId,
         externalAccountName: c.externalAccountName, lastConnectedAt: c.lastConnectedAt, lastError: c.lastError };
 }
@@ -375,7 +377,7 @@ export class ExternalConnectionService {
     }
     /** Checks the key with the provider first, so a rejected key is never stored and never replaces a working one. */
     private async setCredentialInternal(connectionId: number, body: any, user: ActiveUserData, failure: LifecycleFailure) {
-        fields(body, ['secret', 'expiresAt']);
+        fields(body, ['secret', 'expiresAt', 'fields']);
         const secret = ApiKeyAuthenticationAdapter.validateSecret(body.secret);
         const expiresAt = body.expiresAt == null ? null : new Date(typeof body.expiresAt === 'string' ? body.expiresAt : NaN);
         if (expiresAt && !(expiresAt.getTime() > Date.now())) throw new BadRequestException('Key expiry must be a date in the future');
@@ -385,11 +387,13 @@ export class ExternalConnectionService {
             if (!providerAllowed(user, p, 'use')) throw new ForbiddenException('Provider use permission required');
             this.requireMethod(p, c, API_KEY);
             const existing = await this.credential(m, c.id);
+            const values = credentialFields(providerPolicy(p.code).apiKey, body.fields, c.credentialFields);
             let account: { id: string; name: string };
-            try { account = await this.adapters.credential(p, c).profile(p, secret); }
+            try { account = await this.adapters.credential(p, c).profile(p, secret, values); }
             catch (e) {
                 failure.errorCode = providerFailureCode(e);
                 if (failure.errorCode === 'CREDENTIAL_REJECTED') throw new BadRequestException('The provider did not accept this key');
+                if (failure.errorCode === 'SITE_NOT_FOUND') throw new BadRequestException('No supported site was found at this address');
                 throw new ServiceUnavailableException('The provider could not check this key; try again');
             }
             // Tools rely on whose access this is, so replacing a key must not change the account.
@@ -399,7 +403,7 @@ export class ExternalConnectionService {
             Object.assign(credential, { accessToken: this.encryption().encrypt(secret), refreshToken: null, tokenType: 'ApiKey', expiresAt });
             await m.save(credential);
             // The provider decides what the key may do; SolidX cannot see it, so no scopes are recorded.
-            Object.assign(c, { status: 'connected', lastError: null, grantedScopes: null, lastConnectedAt: new Date(),
+            Object.assign(c, { status: 'connected', lastError: null, grantedScopes: null, credentialFields: values, lastConnectedAt: new Date(),
                 externalAccountId: account.id, externalAccountName: account.name });
             await m.save(c);
             return { ok: true, ...connectionView(c) };
@@ -466,7 +470,7 @@ export class ExternalConnectionService {
             if (!user.permissions.includes('ExternalConnectionExecutionController.execute')) throw new ForbiddenException('PERMISSION_DENIED');
             if (!connectionMethodActive(p, c)) throw new ConflictException('PROVIDER_DISABLED');
             if (!providerAllowed(user, p, 'use')) throw new ForbiddenException('PERMISSION_DENIED');
-            const adapter = executionAdapter(p.code), resolved = adapter.resolve(request);
+            const adapter = executionAdapter(p.code), resolved = adapter.resolve(request, c);
             if (!connectionAllowed(user, c, 'consume:' + resolved.operation.access as 'consume:read' | 'consume:write')) throw new NotFoundException('Connection not found');
             if (!connectionScopesAllow(adapter, resolved.operation, c)) throw new ForbiddenException('INSUFFICIENT_SCOPE');
             if (force && resolved.operation.access !== 'read') throw new ForbiddenException('OPERATION_NOT_ALLOWED');
@@ -500,13 +504,16 @@ export class ExternalConnectionService {
         const resolved = check(c, p, user);
         const current = await this.credential(this.db.manager, c.id);
         if (!current || current.id !== prepared.credentialId || current.accessToken !== prepared.encrypted) throw new ConflictException('CONNECTION_NOT_READY');
-        const response = await sendExternalRequest(resolved, this.adapters.credential(p, c).headers(prepared.token));
+        const authentication = this.adapters.credential(p, c).headers(prepared.token, c.credentialFields);
+        const response = await sendExternalRequest(resolved, authentication);
         // Never expose transport config, request objects or credential-bearing response headers.
         const data = typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
-        if (data?.includes(prepared.token)) throw new ConflictException('PROVIDER_ERROR');
-        const rejected = response.status === 401 && !prepared.refreshable;
+        // The header may carry the token in another form, such as Basic authentication.
+        if ([prepared.token, ...Object.values(authentication).map(v => v.split(' ').pop())].some(v => data?.includes(v))) throw new ConflictException('PROVIDER_ERROR');
+        const status = executionAdapter(p.code).statusOf({ status: response.status, headers: response.headers ?? {}, body: data });
+        const rejected = status === 401 && !prepared.refreshable;
         if (rejected) await this.markRejected(connectionId, prepared.credentialId, prepared.encrypted);
-        return { status: response.status, data, refreshed: prepared.refreshed, rejected,
+        return { status, data, refreshed: prepared.refreshed, rejected,
             retryAfter: response.headers?.['retry-after'], contentType: response.headers?.['content-type'] };
     }
 
@@ -578,7 +585,7 @@ export class ExternalConnectionService {
             if (!await this.refreshIfNeeded(m, c, p, cred, false, failure)) return { ok: false, ...connectionView(c) };
             try {
                 const adapter = this.adapters.credential(p, c), secret = this.encryption().decrypt(cred.accessToken);
-                const profile = await adapter.profile(p, secret);
+                const profile = await adapter.profile(p, secret, c.credentialFields);
                 if (profile.id !== c.externalAccountId) { failure.errorCode = 'ACCOUNT_MISMATCH'; throw new ExternalOAuthError('invalid_response'); }
                 c.status = 'connected'; c.lastError = null;
                 await m.save(c);
@@ -620,6 +627,7 @@ export class ExternalConnectionService {
             await m.delete(ExternalConnectionState, { connectionId: c.id });
             c.status = 'revoked'; c.lastError = null; c.grantedScopes = null;
             c.externalAccountId = null; c.externalAccountName = null;
+            c.credentialFields = fixedCredentialFields(providerPolicy(p.code)?.apiKey, c.credentialFields);
             await m.save(c);
             return { ok: true, remoteRevoked: remote, ...connectionView(c) };
         });

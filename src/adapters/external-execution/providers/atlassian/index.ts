@@ -1,8 +1,6 @@
 import { ProviderExecution } from '../../contracts';
-import { op } from '../operation';
+import { identity } from './identity';
+import { jira, statusOf } from './jira';
 
-export const atlassian: ProviderExecution = {
-    apis: {
-        atlassian: { origin: 'https://api.atlassian.com', operations: [op('atlassian.me', 'GET', '/me', 'read', ['read:me'])] },
-    },
-};
+// The keys are recorded in the activity log, so `atlassian` keeps its name.
+export const atlassian: ProviderExecution = { apis: { atlassian: identity, jira }, statusOf };

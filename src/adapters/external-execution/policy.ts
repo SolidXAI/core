@@ -1,6 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { ExternalExecutionRequest, ExternalOperation, IExternalExecutionAdapter } from './contracts';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { ExternalApiPolicy, ExternalExecutionRequest, ExternalOperation, IExternalExecutionAdapter } from './contracts';
 import { API_KEY } from '../external-authentication/authentication-types';
+import { credentialFields } from '../external-authentication/credential-fields';
+import { providerPolicy } from '../external-authentication/provider-policy';
 import type { ExternalConnection } from '../../entities/external-connection.entity';
 import { providerExecutions } from './providers';
 
@@ -28,21 +30,28 @@ function buildPath(template: string, params: Record<string, unknown>) {
         return encodeURIComponent(text);
     }).join('/');
 }
+/** A stored site is checked again on every request, because the credential is about to be sent there. */
+function apiOrigin(code: string, { origin }: ExternalApiPolicy, stored: ExternalConnection['credentialFields']) {
+    if (typeof origin === 'string') return origin;
+    try { return 'https://' + credentialFields(providerPolicy(code).apiKey, stored)[origin.siteField]; }
+    catch { throw new ConflictException('CONNECTION_NOT_READY'); }
+}
 /** Rules shared by all providers. Only operations listed under ./providers are allowed; anything unknown fails closed. */
 export function executionAdapter(code: string): IExternalExecutionAdapter {
     const provider = Object.prototype.hasOwnProperty.call(providerExecutions, code) ? providerExecutions[code] : undefined;
     const find: IExternalExecutionAdapter['find'] = name => Object.entries(provider?.apis ?? {})
-        .flatMap(([api, policy]) => policy.operations.filter(o => o.name === name).map(operation => ({ api, origin: policy.origin, operation })))[0];
+        .flatMap(([api, policy]) => policy.operations.filter(o => o.name === name).map(operation => ({ api, policy, operation })))[0];
     return {
         find,
-        resolve(r) {
+        resolve(r, connection) {
             validateExecutionInput(r);
             if (!provider) throw new ForbiddenException('DESTINATION_NOT_ALLOWED');
             const found = find(r.operation);
             if (!found) throw new ForbiddenException('OPERATION_NOT_ALLOWED');
-            const { api, origin, operation } = found;
+            const { api, policy, operation } = found;
+            if (policy.authentication && policy.authentication !== connection?.authenticationType) throw new ForbiddenException('OPERATION_NOT_ALLOWED');
             if (r.body !== undefined && ['GET','HEAD','DELETE'].includes(operation.method)) throw new BadRequestException('Invalid JSON request body');
-            const url = new URL(origin + buildPath(operation.template, r.params ?? {}));
+            const url = new URL(apiOrigin(code, policy, connection?.credentialFields) + buildPath(operation.template, r.params ?? {}));
             for (const [key, values] of Object.entries(r.query ?? {})) {
                 if (!operation.query?.includes(key)) throw new ForbiddenException('OPERATION_NOT_ALLOWED');
                 for (const value of Array.isArray(values) ? values : [values]) {
@@ -55,9 +64,10 @@ export function executionAdapter(code: string): IExternalExecutionAdapter {
             for (const [key,value] of Object.entries(r.headers ?? {})) {
                 if (key.toLowerCase() !== 'accept' || value !== 'application/json') throw new ForbiddenException('OPERATION_NOT_ALLOWED');
             }
+            const content = operation.toBody ? operation.toBody(r.body) : r.body;
             let body: string | undefined;
-            if (r.body !== undefined) {
-                try { body = JSON.stringify(r.body); } catch { throw new BadRequestException('Invalid JSON body'); }
+            if (content !== undefined) {
+                try { body = JSON.stringify(content); } catch { throw new BadRequestException('Invalid JSON body'); }
                 if (Buffer.byteLength(body) > 2*1024*1024) throw new BadRequestException('External request too large');
                 headers['Content-Type'] = 'application/json';
             }
@@ -70,6 +80,7 @@ export function executionAdapter(code: string): IExternalExecutionAdapter {
             return !operation.scopes.length || operation.scopes.some(s => scopes.has(s));
         },
         forbiddenCode(body) { return provider?.forbiddenCode?.(body) ?? 'PROVIDER_ACCESS_DENIED'; },
+        statusOf(answer) { return provider?.statusOf?.(answer) ?? answer.status; },
         isApplicationError(data) { return provider?.isApplicationError?.(data) ?? false; },
     };
 }

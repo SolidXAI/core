@@ -6,7 +6,7 @@ import { ExternalOAuthTokens, IExternalAuthenticationAdapter, ProviderCapabiliti
 export { ExternalOAuthTokens } from './interfaces';
 
 export class ExternalOAuthError extends Error {
-    constructor(readonly reason: 'invalid_grant' | 'provider_error' | 'invalid_response') { super(reason); }
+    constructor(readonly reason: 'invalid_grant' | 'provider_error' | 'invalid_response' | 'unknown_site') { super(reason); }
 }
 const grantErrors = ['invalid_grant', 'bad_refresh_token', 'invalid_refresh_token', 'token_revoked'];
 /** Operator-controlled host allowlist. No redirects, userinfo, IP literals, ports, or proxies. */

@@ -13,4 +13,17 @@ export const definition: ProviderDefinition = {
     lifecycle: "SolidX exchanges JSON requests, uses rotating refresh tokens and discovers accessible Jira/Confluence sites during Test connection. API calls will need the returned cloud ID.",
 
     },
+    apiKey: {
+        label: "API token",
+        fields: [
+            { name: "site", label: "Site URL", type: "site", hostSuffix: ".atlassian.net", placeholder: "your-company.atlassian.net", fixed: true },
+            { name: "email", label: "Atlassian account email", type: "email", placeholder: "you@example.com" },
+        ],
+        header: { name: "Authorization", basicUser: "email" },
+        verify: { url: "https://{site}/rest/api/3/myself", headers: { Accept: "application/json" } },
+        guide: {
+            url: "https://id.atlassian.com/manage-profile/security/api-tokens", linkLabel: "Create an Atlassian API token",
+            text: "In your Atlassian account, open Security → API tokens and choose Create API token, not Create API token with scopes: tokens with scopes are not supported yet. Enter the email of that account and a site that has Jira. The token can do everything the account can do in Jira.",
+        },
+    },
 };

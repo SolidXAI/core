@@ -652,4 +652,5 @@ export * from "./services/external-connection-execution.service";
 export * from "./entities/external-connection-activity.entity";
 export * from './migrations/1798329600002-external-connection-execution';
 export * from './migrations/1798329600003-external-authentication-methods';
+export * from './migrations/1798329600004-external-connection-credential-fields';
 export type { ExternalAuthenticationType } from './adapters/external-authentication/authentication-types';

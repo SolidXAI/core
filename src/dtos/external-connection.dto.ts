@@ -37,4 +37,5 @@ export class UpdateExternalConnectionDto {
 export class SetExternalCredentialDto {
     @ApiProperty({ writeOnly: true, description: 'Key or token issued by the external provider' }) secret: string;
     @ApiPropertyOptional({ format: 'date-time', description: 'When the key stops working, if known' }) expiresAt?: string;
+    @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string' }, example: { site: 'your-company.atlassian.net', email: 'you@example.com' }, description: 'Values the provider needs next to the key. Those left out keep their stored value.' }) fields?: Record<string, string>;
 }
