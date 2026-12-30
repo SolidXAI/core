@@ -84,18 +84,9 @@ export class AgentHubProcessManagerService {
     return this.request('PUT', `/api/providers/${encodeURIComponent(providerId)}/settings`, credential, settings);
   }
 
+  /** The vendor's install command and docs, to show and copy. AgentHub does not run it. */
   getProviderInstall(credential: ManagerCredential, providerId: string): Promise<any> {
     return this.request('GET', `/api/providers/${encodeURIComponent(providerId)}/install`, credential);
-  }
-
-  /** Runs the vendor's install script on the AgentHub server in the background; AgentHub refuses it unless the
-   *  caller is an AgentHub admin. */
-  startProviderInstall(credential: ManagerCredential, providerId: string): Promise<any> {
-    return this.request('POST', `/api/providers/${encodeURIComponent(providerId)}/install`, credential);
-  }
-
-  cancelProviderInstall(credential: ManagerCredential, providerId: string): Promise<any> {
-    return this.request('POST', `/api/providers/${encodeURIComponent(providerId)}/install/cancel`, credential);
   }
 
   listProcesses(authorization: string): Promise<any[]> {

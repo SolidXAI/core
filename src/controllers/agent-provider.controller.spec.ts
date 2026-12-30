@@ -8,9 +8,7 @@ describe('AgentProviderController', () => {
     getProviderModels: jest.fn().mockResolvedValue({ models: [] }),
     getProviderSettings: jest.fn().mockResolvedValue({ enabled: true }),
     saveProviderSettings: jest.fn().mockResolvedValue({ enabled: false }),
-    getProviderInstall: jest.fn().mockResolvedValue({ phase: 'idle' }),
-    startProviderInstall: jest.fn().mockResolvedValue({ phase: 'verifying' }),
-    cancelProviderInstall: jest.fn().mockResolvedValue({ phase: 'cancelled' }),
+    getProviderInstall: jest.fn().mockResolvedValue({ command: '', docs_url: '' }),
   };
   const controller = new AgentProviderController(manager as any);
 
@@ -21,8 +19,6 @@ describe('AgentProviderController', () => {
     await controller.listProviders('Bearer t', 'false');
     await controller.getProvider('Bearer t', 'claude', 'true');
     await controller.saveProviderSettings('Bearer t', 'claude', { enabled: false });
-    await controller.startProviderInstall('Bearer t', 'claude');
-    await controller.cancelProviderInstall('Bearer t', 'claude');
 
     expect(manager.listProviders.mock.calls).toEqual([
       [{ Authorization: 'Bearer t' }, true],
@@ -30,8 +26,6 @@ describe('AgentProviderController', () => {
     ]);
     expect(manager.getProvider).toHaveBeenCalledWith({ Authorization: 'Bearer t' }, 'claude', true);
     expect(manager.saveProviderSettings).toHaveBeenCalledWith({ Authorization: 'Bearer t' }, 'claude', { enabled: false });
-    expect(manager.startProviderInstall).toHaveBeenCalledWith({ Authorization: 'Bearer t' }, 'claude');
-    expect(manager.cancelProviderInstall).toHaveBeenCalledWith({ Authorization: 'Bearer t' }, 'claude');
   });
 
   it('accepts solidx-api-key when Bearer is absent, prefers Bearer, and returns 401 when neither exists', async () => {
@@ -55,8 +49,6 @@ describe('AgentProviderController', () => {
         () => controller.getProviderSettings('Bearer t', bad),
         () => controller.saveProviderSettings('Bearer t', bad, { enabled: false }),
         () => controller.getProviderInstall('Bearer t', bad),
-        () => controller.startProviderInstall('Bearer t', bad),
-        () => controller.cancelProviderInstall('Bearer t', bad),
       ]) {
         expect(invoke).toThrow(BadRequestException);
         expect(invoke).toThrow('Unknown provider');

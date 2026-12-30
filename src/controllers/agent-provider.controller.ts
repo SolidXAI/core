@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, Param, Post, Put, Query, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Headers, Param, Put, Query, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AgentHubProcessManagerService } from '../services/agent-hub-process-manager.service';
 
@@ -80,19 +80,5 @@ export class AgentProviderController {
   getProviderInstall(@Headers('authorization') authorization: string | undefined, @Param('providerId') providerId: string,
                      @Headers('solidx-api-key') apiKey?: string) {
     return this.manager.getProviderInstall(this.credential(authorization, apiKey), this.validProviderId(providerId));
-  }
-
-  @ApiBearerAuth('jwt')
-  @Post(':providerId/install')
-  startProviderInstall(@Headers('authorization') authorization: string | undefined, @Param('providerId') providerId: string,
-                       @Headers('solidx-api-key') apiKey?: string) {
-    return this.manager.startProviderInstall(this.credential(authorization, apiKey), this.validProviderId(providerId));
-  }
-
-  @ApiBearerAuth('jwt')
-  @Post(':providerId/install/cancel')
-  cancelProviderInstall(@Headers('authorization') authorization: string | undefined, @Param('providerId') providerId: string,
-                        @Headers('solidx-api-key') apiKey?: string) {
-    return this.manager.cancelProviderInstall(this.credential(authorization, apiKey), this.validProviderId(providerId));
   }
 }
