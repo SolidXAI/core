@@ -14,18 +14,35 @@ import {
   RemoveEvent,
   UpdateEvent,
 } from "typeorm";
+import { DateUtils } from "typeorm/util/DateUtils";
+
+/**
+ * The only ScheduledJob columns that are configuration and belong in the module metadata JSON.
+ * Everything else (lastRunAt, nextRunAt, audit and versioning columns) is transactional and is never synced.
+ *
+ * This is deliberately an allow-list: TypeORM reports columns with a Date-returning transformer
+ * (e.g. createdAt) as changed on every save, so an ignore-list lets routine scheduler runs through.
+ */
+const SYNCED_FIELDS = [
+  "scheduleName",
+  "isActive",
+  "frequency",
+  "startTime",
+  "endTime",
+  "startDate",
+  "endDate",
+  "dayOfMonth",
+  "dayOfWeek",
+  "job",
+  "cronExpression",
+] as const satisfies ReadonlyArray<keyof ScheduledJob & keyof CreateScheduledJobDto>;
+
+type SyncedField = (typeof SYNCED_FIELDS)[number];
 
 @Injectable()
 export class ScheduledJobSubscriber
   implements EntitySubscriberInterface<ScheduledJob> {
   private readonly logger = new Logger(ScheduledJobSubscriber.name);
-
-  /** Fields that, when changed (and only these changed), should NOT trigger metadata update. */
-  private readonly ignoredUpdateFields: Array<keyof ScheduledJob | string> = [
-    "lastRunAt",
-    "nextRunAt",
-    "updatedAt",
-  ];
 
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
@@ -39,36 +56,41 @@ export class ScheduledJobSubscriber
     return ScheduledJob;
   }
 
+  /** Seeding copies the metadata JSON into the database, so CLI runs must not write back to the JSON. */
+  private isCliRunning(): boolean {
+    return process.env.SOLID_CLI_RUNNING === "true";
+  }
+
   async afterInsert(event: InsertEvent<ScheduledJob>) {
+    if (this.isCliRunning()) return;
     if (!event.entity) {
       this.logger.debug('No schedule Job entity found in the  afterInsert method');
       return;
     }
-    await this.updateMetadata(event.entity, event.queryRunner.manager);
+    await this.updateMetadata(event.entity, event.entity, SYNCED_FIELDS, event.queryRunner.manager);
   }
 
   async afterUpdate(event: UpdateEvent<ScheduledJob>) {
+    if (this.isCliRunning()) return;
     if (!event.databaseEntity) {
       this.logger.debug('No schedule Job entity found in the  afterUpdate method');
       return;
     }
 
-    // get hold of the changed field names 
-    const changedProps = (event.updatedColumns ?? []).map((c) => c.propertyName);
+    const changedColumns = new Set((event.updatedColumns ?? []).map((c) => c.propertyName));
+    const changedFields = SYNCED_FIELDS.filter((field) => changedColumns.has(field));
+    const moduleChanged = (event.updatedRelations ?? []).some((r) => r.propertyName === "module");
 
-    // Decide whether to skip: only skip when *all* changed fields are in the ignore list
-    const onlyIgnoredChanged = changedProps.every((p) => this.ignoredUpdateFields.includes(p));
-
-    if (onlyIgnoredChanged) {
-      this.logger.debug(`Skipping metadata update for ScheduledJob#${(event.databaseEntity as ScheduledJob).id}; only ignored fields changed: ${changedProps.join(", ")}`
-      );
+    if (changedFields.length === 0 && !moduleChanged) {
+      this.logger.debug(`Skipping metadata update for ScheduledJob#${event.databaseEntity.id}; no configuration fields changed`);
       return;
     }
 
-    await this.updateMetadata(event.databaseEntity, event.queryRunner.manager);
+    await this.updateMetadata(event.databaseEntity, event.entity, changedFields, event.queryRunner.manager);
   }
 
   async afterRemove(event: RemoveEvent<ScheduledJob>) {
+    if (this.isCliRunning()) return;
     await this.removeMetadata(event);
   }
 
@@ -122,7 +144,24 @@ export class ScheduledJobSubscriber
     this.logger.log(`Updated scheduledJobs in ${filePath}`);
   }
 
-  private async updateMetadata(jobEntity: ScheduledJob, entityManager: EntityManager) {
+  /** Matches how the value is represented in the metadata JSON. */
+  private toMetadataValue(field: SyncedField, value: any): any {
+    if (field === "startTime" || field === "endTime") return DateUtils.mixedDateToTimeString(value);
+    if (field === "startDate" || field === "endDate") return DateUtils.mixedDateToDateString(value);
+    return value;
+  }
+
+  /**
+   * @param jobEntity the job as currently known to the metadata file (i.e. before a rename)
+   * @param savedEntity the entity passed to save, holding the new values
+   * @param changedFields the configuration fields to sync
+   */
+  private async updateMetadata(
+    jobEntity: ScheduledJob,
+    savedEntity: Partial<ScheduledJob> | undefined,
+    changedFields: ReadonlyArray<SyncedField>,
+    entityManager: EntityManager,
+  ) {
     // populate the job with its relation
     const populatedScheduleJob = await entityManager.findOne(ScheduledJob, {
       where: { id: jobEntity.id },
@@ -168,11 +207,26 @@ export class ScheduledJobSubscriber
       nextRunAt,
       ...dtoToWrite
     } = jobDto;
+    // Take changed values from the saved entity rather than the re-read row: SQL Server "time" columns
+    // do not round-trip in timezones whose 1970 UTC offset differs from today's (e.g. Europe/London).
+    const changes: Record<string, any> = { moduleUserKey: dtoToWrite.moduleUserKey };
+    for (const field of changedFields) {
+      const savedValue = savedEntity?.[field];
+      changes[field] = savedValue === undefined ? dtoToWrite[field] : this.toMetadataValue(field, savedValue);
+    }
+
     if (existingIndex !== -1) {
-      metaData.scheduledJobs[existingIndex] = dtoToWrite;
+      // Only touch what changed, so unrelated values in the file are left as authored.
+      const existingJob = metaData.scheduledJobs[existingIndex];
+      const updatedJob = { ...existingJob, ...changes };
+      if (JSON.stringify(updatedJob) === JSON.stringify(existingJob)) {
+        this.logger.debug(`Scheduled job ${jobName} is already up to date in metadata`);
+        return;
+      }
+      metaData.scheduledJobs[existingIndex] = updatedJob;
       this.logger.log(`Updated scheduled job ${jobName} in metadata`);
     } else {
-      metaData.scheduledJobs.push(dtoToWrite);
+      metaData.scheduledJobs.push({ ...dtoToWrite, ...changes });
       this.logger.log(`Added scheduled job ${jobName} to metadata`);
     }
 
