@@ -226,25 +226,25 @@ export class ViewMetadataService extends CRUDService<ViewMetadata> {
     // The menu can belong to a different module than the views it opens.
     // Resolve view modes from the module/model requested for this layout,
     // while keeping the menu item as the navigation context in the response.
+    // The requested module is not necessarily the module that owns the model (a module can expose another module's model
+    // through its own views/actions/menus), so the model is resolved by its globally unique singularName and the actions
+    // are matched on the requested module's name, not on the owning module of the model.
     const requestedModel = modelName && moduleName
       ? await this.modelMetadataRepo.findOne({
         where: {
           singularName: modelName,
-          module: { name: moduleName },
         },
-        relations: { module: true },
       })
       : null;
     const requestedModelId = requestedModel?.id;
-    const requestedModuleId = requestedModel?.module?.id;
-    if (menuItem && requestedModelId && requestedModuleId) {
+    if (menuItem && requestedModelId) {
       const actionQb = await this.actionMetadataService.repo.createSecurityRuleAwareQueryBuilder('action');
       const actionsForViewModes = await actionQb
         .leftJoinAndSelect('action.model', 'model')
         .leftJoinAndSelect('action.module', 'module')
         .leftJoinAndSelect('action.view', 'view')
         .where('model.id = :modelId', { modelId: requestedModelId })
-        .andWhere('module.id = :moduleId', { moduleId: requestedModuleId })
+        .andWhere('module.name = :moduleName', { moduleName })
         .andWhere('view.type IN (:...viewTypes)', { viewTypes: collectionViewTypes })
         .getMany();
 

@@ -3,6 +3,9 @@ import { OAuth2AuthenticationAdapter, ExternalOAuthError, validateExternalOAuthU
 import { ExternalConnectionProvider } from '../../../../entities/external-connection-provider.entity';
 import { definition } from './definition';
 
+/** Shared by OAuth (User Identity API) and API tokens (Jira), which name the same account differently. */
+export const atlassianAccount = (data: any) => ({ id: data?.account_id ?? data?.accountId, label: data?.name ?? data?.displayName ?? data?.email });
+
 export class AtlassianAuthenticationAdapter extends OAuth2AuthenticationAdapter {
     readonly capabilities = definition;
     protected readonly implicitBearer = true;
@@ -12,7 +15,7 @@ export class AtlassianAuthenticationAdapter extends OAuth2AuthenticationAdapter 
     protected async requestToken(p: ExternalConnectionProvider, secret: string, params: Record<string, string>) {
         return this.post(p.tokenUrl, this.tokenValues(p, secret, params), {}, true);
     }
-    protected account(data: any) { return { id: data?.account_id, label: data?.name ?? data?.email }; }
+    protected account(data: any) { return atlassianAccount(data); }
     async resources(p: ExternalConnectionProvider, token: string) {
         this.validateConfiguration(p);
         try {

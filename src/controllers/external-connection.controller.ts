@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Param, ParseIntPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, ParseIntPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { UseGuards, UseInterceptors } from '@nestjs/common';
 import { NoFilesInterceptor } from '@nestjs/platform-express';
 import { externalFormInput, externalUiReturnUrl } from './external-connection-form-input';
@@ -8,7 +8,7 @@ import { Request, Response } from 'express';
 import { Public } from '../decorators/public.decorator';
 import { SolidRequestContextDecorator } from '../decorators/solid-request-context.decorator';
 import { SolidRequestContextDto } from '../dtos/solid-request-context.dto';
-import { CreateExternalConnectionDto, UpdateExternalConnectionDto } from '../dtos/external-connection.dto';
+import { CreateExternalConnectionDto, SetExternalCredentialDto, UpdateExternalConnectionDto } from '../dtos/external-connection.dto';
 import { ExternalConnectionService, externalStateCookie } from '../services/external-connection.service';
 import { ExternalConnectionAccessGuard } from '../guards/external-connection-access.guard';
 
@@ -73,6 +73,14 @@ export class ExternalConnectionController {
         res.cookie(result.cookieName, result.browser, { httpOnly: true, secure: callback.protocol === 'https:', sameSite: 'lax',
             path: callback.pathname, maxAge: result.expiresIn });
         return { authorizationUrl: result.authorizationUrl };
+    }
+    /** Save or replace the key of an API key connection. JSON only; the key is never returned. */
+    @Post(':id/credential')
+    @HttpCode(200)
+    @Header('Cache-Control', 'no-store')
+    @ApiBody({ type: SetExternalCredentialDto })
+    setCredential(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @SolidRequestContextDecorator() ctx: SolidRequestContextDto) {
+        return this.service.setCredential(id, body, ctx.activeUser);
     }
     @Get(':id/status')
     status(@Param('id', ParseIntPipe) id: number, @SolidRequestContextDecorator() ctx: SolidRequestContextDto) {

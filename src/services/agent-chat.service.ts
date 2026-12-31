@@ -43,7 +43,9 @@ export class AgentChatService {
                 throw new BadGatewayException('Agent runtime returned an invalid token response');
             }
             return { agentToken: data.agentToken, httpUrl: data.httpUrl, wsUrl: data.wsUrl,
-                user: { id: user.sub, username: user.username } };
+                user: { id: user.sub, username: user.username },
+                // What the chat asks for before it starts. An older runtime does not send it.
+                ...(Array.isArray(data.requiredInputs) ? { requiredInputs: data.requiredInputs } : {}) };
         } catch (error: any) {
             if (error instanceof HttpException) throw error;
             if (error?.code === 'ECONNABORTED' || error?.code === 'ETIMEDOUT') {

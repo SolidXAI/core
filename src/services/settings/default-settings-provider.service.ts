@@ -455,7 +455,7 @@ const getSolidCoreSettings = (isProd: boolean) =>
       group: "ai-settings",
       sortOrder: 40,
       controlType: "boolean",
-      helpText: "Shows the floating Solid Native launcher when the AgentHub integration is enabled in the admin UI for users with the agent:invoke permission. Starts from SOLIDX_AGENT_ENABLED in .env; once changed here, this value is used.",
+      helpText: "Shows the floating Ozzy launcher when the AgentHub integration is enabled in the admin UI for users with the agent:invoke permission. Starts from SOLIDX_AGENT_ENABLED in .env; once changed here, this value is used.",
     },
     {
       moduleName: "solid-core",

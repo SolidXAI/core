@@ -15,6 +15,11 @@ export class UpdateAgentSkillRegistryDto {
     @ApiProperty()
     name: string;
 
+    @IsOptional()
+    @IsString()
+    @ApiProperty({ required: false, nullable: true, description: "Name people see. Made from the technical name when empty." })
+    displayName?: string | null;
+
     @IsNotEmpty()
     @IsOptional()
     @IsString()
@@ -40,7 +45,7 @@ export class UpdateAgentSkillRegistryDto {
 
     @IsOptional()
     @IsString()
-    @ApiProperty({ required: false, nullable: true, description: "Agent chat session in which SolidX Native drafted this skill." })
+    @ApiProperty({ required: false, nullable: true, description: "Agent chat session in which Ozzy drafted this skill." })
     proposalSessionId?: string | null;
 
     @IsOptional()

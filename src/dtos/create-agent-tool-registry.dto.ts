@@ -11,6 +11,11 @@ export class CreateAgentToolRegistryDto {
     @ApiProperty()
     name: string;
 
+    @IsOptional()
+    @IsString()
+    @ApiProperty({ required: false, nullable: true, description: "Name people see. Made from the technical name when empty." })
+    displayName?: string | null;
+
     @IsNotEmpty()
     @IsString()
     @ApiProperty()
@@ -48,7 +53,7 @@ export class CreateAgentToolRegistryDto {
 
     @IsOptional()
     @IsString()
-    @ApiProperty({ required: false, nullable: true, description: "Agent chat session in which SolidX Native drafted this tool." })
+    @ApiProperty({ required: false, nullable: true, description: "Agent chat session in which Ozzy drafted this tool." })
     proposalSessionId?: string | null;
 
     @IsOptional()

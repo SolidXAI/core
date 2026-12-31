@@ -66,6 +66,9 @@ export class AccessTokenGuard implements CanActivate {
       // off, without touching the cache.
       await this.validateNotRevoked(payload, token);
 
+      // Before the concurrent-login check, so a deactivated user cannot claim the session slot.
+      await this.apiKeyService.requireActiveLogin(payload.sub, payload.deviceKey);
+
       // Prevent Concurrent Login Feature
       await this.validateConcurrentLoginSession(payload, token);
 

@@ -12,7 +12,7 @@ export function isPublicAddress(ip: string) {
     const family = isIP(ip);
     return family === 4 ? !deny.check(ip,'ipv4') : family === 6 && global6.check(ip,'ipv6') && !deny.check(ip,'ipv6');
 }
-export async function sendExternalRequest(r: ResolvedExternalRequest, token: string) {
+export async function sendExternalRequest(r: ResolvedExternalRequest, authentication: Record<string, string>) {
     // Resolve at socket creation and give the socket only checked addresses (no second DNS lookup).
     const agent = new Agent({ keepAlive: false, lookup: ((host: string, opts: any, cb: any) => {
         lookup(host, { all: true, verbatim: true }, (err, addresses) => {
@@ -24,7 +24,7 @@ export async function sendExternalRequest(r: ResolvedExternalRequest, token: str
     }) as any });
     try {
         return await axios.request<string>({ url:r.url.href, method:r.operation.method, data:r.body,
-            headers:{...r.headers, Authorization:'Bearer '+token}, timeout:r.timeoutMs, signal:AbortSignal.timeout(r.timeoutMs),
+            headers:{...r.headers, ...authentication}, timeout:r.timeoutMs, signal:AbortSignal.timeout(r.timeoutMs),
             maxRedirects:0, proxy:false, httpsAgent:agent, maxBodyLength:2*1024*1024, maxContentLength:5*1024*1024,
             responseType:'text', transformResponse:[x=>x], validateStatus:()=>true });
     } finally { agent.destroy(); }

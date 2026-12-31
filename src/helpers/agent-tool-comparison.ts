@@ -65,7 +65,7 @@ export function toolFieldAt(entries: { createdAt: Date; fieldName: string; oldVa
 }
 
 export const TOOL_COMPARISON_FIELDS = {
-    name: 'Name', description: 'Description', type: 'Type', sourceCode: 'Source code',
+    name: 'Name', displayName: 'Display name', description: 'Description', type: 'Type', sourceCode: 'Source code',
     status: 'Status', module: 'Module ID', tags: 'Tag IDs', iconName: 'Icon',
     checksum: 'Checksum', lastLoadError: 'Last load error',
 };

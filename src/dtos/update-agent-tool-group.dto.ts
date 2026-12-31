@@ -43,7 +43,7 @@ export class UpdateAgentToolGroupDto {
 
     @IsOptional()
     @IsString()
-    @ApiProperty({ required: false, nullable: true, description: 'Agent chat session in which SolidX Native works on this group.' })
+    @ApiProperty({ required: false, nullable: true, description: 'Agent chat session in which Ozzy works on this group.' })
     proposalSessionId?: string | null;
 
     @IsOptional()

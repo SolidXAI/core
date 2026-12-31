@@ -6,6 +6,7 @@ import { ExternalConnectionService } from './external-connection.service';
 import { ExternalConnectionProvider } from '../entities/external-connection-provider.entity';
 import { ExternalConnection } from '../entities/external-connection.entity';
 import { ExternalConnectionCredential } from '../entities/external-connection-credential.entity';
+import { ExternalConnectionActivity } from '../entities/external-connection-activity.entity';
 import { ExternalConnectionState } from '../entities/external-connection-state.entity';
 import { staticExternalPermissions } from '../helpers/external-connection-permissions';
 import { User } from '../entities/user.entity';
@@ -88,7 +89,7 @@ describe('Pass 1 external connections', () => {
     it('exposes only built-in definitions and setup guidance to administrators', () => {
         const h = harness();
         const definitions = h.svc.providerDefinitions(actor);
-        expect(definitions.map(p => p.code)).toEqual(['google', 'microsoft', 'facebook', 'linkedin', 'x', 'github', 'slack', 'atlassian']);
+        expect(definitions.map(p => p.code)).toEqual(['google', 'microsoft', 'facebook', 'linkedin', 'x', 'github', 'slack', 'atlassian', 'trello', 'linear']);
         for (const p of definitions) {
             expect(p.guide.docs).toMatch(/^https:\/\//);
             expect(p).not.toHaveProperty('clientSecret');
@@ -161,7 +162,7 @@ describe('Pass 1 external connections', () => {
         await expect(h.svc.test(c.id, actor)).resolves.toMatchObject({ ok: true });
         cred = [...h.table(ExternalConnectionCredential).values()][0];
         expect(enc.decrypt(cred.refreshToken)).toBe('rotated-refresh');
-        expect(h.oauth.profile).toHaveBeenLastCalledWith(expect.anything(), 'rotated-access');
+        expect(h.oauth.profile).toHaveBeenLastCalledWith(expect.anything(), 'rotated-access', undefined);
         expect(h.m.findOne).toHaveBeenCalledWith(ExternalConnection, expect.objectContaining({ lock: { mode: 'pessimistic_write' } }));
         await expect(h.svc.revoke(c.id, actor)).resolves.toMatchObject({ ok: true, status: 'revoked' });
         expect(h.oauth.revoke).toHaveBeenCalledWith(expect.anything(), 'rotated-refresh', 'client-secret');
@@ -173,6 +174,19 @@ describe('Pass 1 external connections', () => {
         await expect(h.svc.refresh(c.id, actor)).resolves.toMatchObject({ status: 'expired' });
         expect(h.table(ExternalConnectionCredential).size).toBe(0);
         await expect(h.svc.authorize(c.id, actor)).resolves.toHaveProperty('authorizationUrl');
+    });
+    it('records why OAuth actions failed', async () => {
+        const h = harness(); const { c } = await connect(h);
+        const last = () => { const rows = [...h.table(ExternalConnectionActivity).values()]; return rows[rows.length - 1]; };
+        (h.oauth.profile as jest.Mock).mockRejectedValueOnce(new ExternalOAuthError('invalid_grant'));
+        await expect(h.svc.test(c.id, actor)).resolves.toMatchObject({ ok: false, status: 'error' });
+        expect(last()).toMatchObject({ eventType: 'test', errorCode: 'CREDENTIAL_REJECTED' });
+        (h.oauth.refresh as jest.Mock).mockRejectedValueOnce(new ExternalOAuthError('invalid_grant'));
+        await expect(h.svc.refresh(c.id, actor)).resolves.toMatchObject({ ok: false, status: 'expired' });
+        expect(last()).toMatchObject({ eventType: 'refresh', errorCode: 'CREDENTIAL_REJECTED', errorMessage: 'Refresh grant expired or revoked; authorise again' });
+        const a = await h.svc.authorize(c.id, actor);
+        await h.svc.callback('google', new URL(a.authorizationUrl).searchParams.get('state')!, a.browser, undefined, 'access_denied');
+        expect(last()).toMatchObject({ eventType: 'authorize', status: 'failed', errorCode: 'CONSENT_INCOMPLETE' });
     });
     it('supports access-only LinkedIn grants, rejects refresh, and reconnects after expiry', async () => {
         const h = harness();

@@ -3,6 +3,11 @@ import { OAuth2AuthenticationAdapter, ExternalOAuthError, validateExternalOAuthU
 import { ExternalConnectionProvider } from '../../../../entities/external-connection-provider.entity';
 import { definition } from './definition';
 
+/** auth.test identifies the user behind a user token. Bot tokens report a bot_id and are refused. */
+export const slackAccount = (data: any) => data?.ok === true && data.team_id && data.user_id && !data.bot_id
+    ? { id: data.team_id + ':' + data.user_id, label: (data.user ?? data.user_id) + ' @ ' + (data.team ?? data.team_id) }
+    : { id: undefined, label: undefined };
+
 export class SlackAuthenticationAdapter extends OAuth2AuthenticationAdapter {
     readonly capabilities = definition;
     protected authorizationParameters(p: ExternalConnectionProvider, uri: string, state: string, challenge: string) {

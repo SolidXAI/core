@@ -1,11 +1,13 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { EntityManager, In, IsNull } from 'typeorm';
 import { AgentTool } from '../entities/agent-tool.entity';
 import { AgentToolGroup } from '../entities/agent-tool-group.entity';
+import { AgentToolRegistry } from '../entities/agent-tool-registry.entity';
 import { Secret } from '../entities/secret.entity';
-import { afterSchemaChange, hasRequiredValues, secretKeysOf } from '../helpers/agent-tool-group-configuration';
+import { afterSchemaChange, assertConnectionSettings, hasRequiredValues, secretKeysOf, sharedConnectionsOf } from '../helpers/agent-tool-group-configuration';
+import { requireSharedConnection } from '../helpers/shared-external-connection';
 import { AgentToolGroupRepository } from '../repository/agent-tool-group.repository';
 import { AgentToolGroupSubscriber } from '../subscribers/agent-tool-group.subscriber';
 import { AgentSecretService } from './agent-secret.service';
@@ -62,8 +64,19 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
         return withoutToolCode(await super.findOne(id, query, solidRequestContext));
     }
 
-    /** Whether these settings are complete, and every secret they refer to exists and is active. */
+    /**
+     * Whether these settings are complete: every secret they refer to exists and is active, and the provider of every
+     * connection is active. Whether a connection is signed in is left out, or one that expired would unpublish the tools.
+     * Throws when a connection is not a shared one of the right provider.
+     */
     private async isComplete(schema: unknown, values: unknown): Promise<boolean> {
+        assertConnectionSettings(schema);
+        let providersActive = true;
+        for (const { name, providerCode, slug } of sharedConnectionsOf(schema, values)) {
+            const connection = await requireSharedConnection(this.entityManager, slug, providerCode, `Setting ${name}`);
+            providersActive &&= connection.provider.isActive;
+        }
+        if (!providersActive) return false;
         if (!hasRequiredValues(schema, values)) return false;
         const keys = secretKeysOf(schema, values);
         if (!keys.length) return true;
@@ -97,6 +110,7 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
             if (nextValues !== undefined) {
                 updateDto.configured = await this.isComplete(nextSchema === undefined ? group?.configurationSchema : nextSchema, nextValues);
             } else {
+                assertConnectionSettings(nextSchema);
                 Object.assign(updateDto, afterSchemaChange(group, nextSchema));
             }
         }
@@ -107,6 +121,24 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
             await this.moduleRef.get(AgentToolGroupSubscriber, { strict: false }).writeGroupToMetadata(id, this.entityManager);
         }
         return saved;
+    }
+
+    /** Built-in tools cannot be deleted, so neither can the group they are in. */
+    private async assertNoBuiltInTools(groupIds: number[]): Promise<void> {
+        const tool = await this.entityManager.getRepository(AgentToolRegistry).findOne({
+            where: { toolGroup: { id: In(groupIds) }, type: 'solidx' }, relations: { toolGroup: true },
+        });
+        if (tool) throw new BadRequestException(`The tool group "${tool.toolGroup.title}" has built-in tools and cannot be deleted.`);
+    }
+
+    override async delete(id: number, solidRequestContext: any = {}): Promise<any> {
+        if (id) await this.assertNoBuiltInTools([id]);
+        return super.delete(id, solidRequestContext);
+    }
+
+    override async deleteMany(ids: number[], solidRequestContext: any = {}): Promise<any> {
+        if (ids?.length) await this.assertNoBuiltInTools(ids);
+        return super.deleteMany(ids, solidRequestContext);
     }
 
     private async linkSecretsToAgents(groupId: number): Promise<void> {

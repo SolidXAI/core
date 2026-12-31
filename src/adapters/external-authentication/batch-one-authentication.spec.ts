@@ -26,10 +26,11 @@ describe('Batch 1 provider strategies', () => {
             expect(u.searchParams.has('scope')).toBe(false);
         }
         if (code === 'atlassian') expect(u.searchParams.get('audience')).toBe('api.atlassian.com');
+        if (code === 'trello') expect([u.searchParams.get('prompt'), u.searchParams.has('audience')]).toEqual(['consent', false]);
     });
     it('resolves each provider to its own concrete adapter and falls back to generic OIDC', () => {
         const instances = Object.keys(builtInPolicies).map(code => factory.get(make(code as BuiltInProvider)));
-        expect(new Set(instances.map(a => a.constructor)).size).toBe(7);
+        expect(new Set(instances.map(a => a.constructor)).size).toBe(9);
         expect(factory.get(Object.assign(make('linkedin'), { code: 'custom', scopes: 'openid' })).constructor).toBe(OAuth2AuthenticationAdapter);
     });
     it('keeps Microsoft tenant and token URLs matched and requires offline access', () => {
@@ -75,6 +76,18 @@ describe('Batch 1 provider strategies', () => {
         await expect(factory.get(make('slack')).exchange(make('slack'), 'secret', 'code', 'verifier', callback)).rejects.toThrow('invalid_response');
         expect(post.mock.calls[0][1]).not.toContain('code_verifier');
     });
+    it('asks Linear for comma-separated scopes and identifies the user and workspace', async () => {
+        const p = Object.assign(make('linear'), { scopes: 'read write' });
+        const u = new URL(factory.get(p).authorizationUrl(p, callback, 'state', 'challenge'));
+        expect([u.searchParams.get('scope'), u.searchParams.get('prompt')]).toEqual(['read,write', 'consent']);
+        const post = jest.spyOn(axios, 'post').mockResolvedValueOnce({ data: { ...token, scope: ['read', 'write'] } })
+            .mockResolvedValueOnce({ data: { data: { viewer: { id: 'u', name: 'Member', organization: { name: 'Acme' } } } } }).mockResolvedValueOnce({ data: {} });
+        await expect(factory.get(p).exchange(p, 'secret', 'code', 'verifier', callback)).resolves.toMatchObject({ scopes: 'read write', refreshToken: 'refresh' });
+        await expect(factory.get(p).profile(p, 'access')).resolves.toEqual({ id: 'u', name: 'Member @ Acme' });
+        expect(post.mock.calls[1][2].headers.Authorization).toBe('Bearer access');
+        await factory.get(p).revoke(Object.assign(p, { revocationUrl: 'https://api.linear.app/oauth/revoke' }), 'refresh');
+        expect(post.mock.calls[2].slice(0, 2)).toEqual(['https://api.linear.app/oauth/revoke', 'token=refresh']);
+    });
     it('exchanges Atlassian JSON and discovers accessible sites', async () => {
         const post = jest.spyOn(axios, 'post').mockResolvedValue({ data: token });
         await factory.get(make('atlassian')).exchange(make('atlassian'), 'secret', 'code', 'verifier', callback);
@@ -91,6 +104,7 @@ describe('Batch 1 provider strategies', () => {
         ['x', { data: { id: 'x', username: 'Member' } }, 'x'],
         ['github', { id: 123, login: 'Member' }, '123'],
         ['atlassian', { account_id: 'a', name: 'Member' }, 'a'],
+        ['trello', { id: 't', fullName: 'Member', username: 'member1' }, 't'],
     ] as [BuiltInProvider, any, string][])('normalizes %s identity', async (code, data, id) => {
         jest.spyOn(axios, 'get').mockResolvedValue({ data });
         await expect(factory.get(make(code)).profile(make(code), 'access')).resolves.toEqual({ id, name: 'Member' });

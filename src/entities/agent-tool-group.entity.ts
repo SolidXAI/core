@@ -35,7 +35,7 @@ export class AgentToolGroup extends CommonEntity {
     @Column({ ...getColumnType('boolean'), nullable: true })
     configured?: boolean | null;
 
-    /** Agent chat session in which SolidX Native works on this group; lets the UI reopen that chat. */
+    /** Agent chat session in which Ozzy works on this group; lets the UI reopen that chat. */
     @Column({ type: 'varchar', nullable: true })
     proposalSessionId?: string | null;
 

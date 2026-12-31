@@ -8848,7 +8848,7 @@
           {
             "name": "proposalSessionId",
             "displayName": "Proposal Session ID",
-            "description": "Agent chat session in which SolidX Native works on this group.",
+            "description": "Agent chat session in which Ozzy works on this group.",
             "type": "shortText",
             "ormType": "varchar",
             "isSystem": true,
@@ -9791,7 +9791,7 @@
           {
             "name": "proposalSessionId",
             "displayName": "Proposal Session ID",
-            "description": "Agent chat session in which SolidX Native proposed this agent.",
+            "description": "Agent chat session in which Ozzy proposed this agent.",
             "type": "shortText",
             "ormType": "varchar",
             "isSystem": true,
@@ -9851,6 +9851,30 @@
             "decryptWhen": null,
             "columnName": null,
             "isUserKey": true,
+            "enableAuditTracking": true,
+            "isPrimaryKey": false
+          },
+          {
+            "name": "displayName",
+            "displayName": "Display Name",
+            "description": "Name people see. Made from the technical name when empty.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": true,
+            "defaultValue": null,
+            "min": null,
+            "max": null,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "isUserKey": false,
             "enableAuditTracking": true,
             "isPrimaryKey": false
           },
@@ -10007,7 +10031,7 @@
           {
             "name": "proposalSessionId",
             "displayName": "Proposal Session ID",
-            "description": "Agent chat session in which SolidX Native drafted this tool.",
+            "description": "Agent chat session in which Ozzy drafted this tool.",
             "type": "shortText",
             "ormType": "varchar",
             "isSystem": true,
@@ -10150,6 +10174,30 @@
             "isPrimaryKey": false
           },
           {
+            "name": "displayName",
+            "displayName": "Display Name",
+            "description": "Name people see. Made from the technical name when empty.",
+            "type": "shortText",
+            "ormType": "varchar",
+            "isSystem": true,
+            "defaultValue": null,
+            "min": null,
+            "max": null,
+            "regexPattern": null,
+            "regexPatternNotMatchingErrorMsg": null,
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "encryptionType": null,
+            "decryptWhen": null,
+            "columnName": null,
+            "isUserKey": false,
+            "enableAuditTracking": true,
+            "isPrimaryKey": false
+          },
+          {
             "name": "type",
             "displayName": "Type",
             "description": null,
@@ -10233,7 +10281,7 @@
           {
             "name": "proposalSessionId",
             "displayName": "Proposal Session ID",
-            "description": "Agent chat session in which SolidX Native drafted this skill.",
+            "description": "Agent chat session in which Ozzy drafted this skill.",
             "type": "shortText",
             "ormType": "varchar",
             "isSystem": true,
@@ -13716,8 +13764,8 @@
             "enableAuditTracking": false
           },
           {
-            "name": "authenticationType",
-            "displayName": "Authentication Type",
+            "name": "authenticationTypes",
+            "displayName": "Authentication Types",
             "type": "selectionStatic",
             "ormType": "varchar",
             "required": true,
@@ -13728,18 +13776,19 @@
             "isSystem": true,
             "enableAuditTracking": false,
             "selectionStaticValues": [
-              "oauth2_authorization_code:OAuth 2.0 Authorization Code"
+              "oauth2_authorization_code:OAuth sign-in",
+              "api_key:API key or token"
             ],
             "selectionValueType": "string",
-            "isMultiSelect": false,
-            "defaultValue": "oauth2_authorization_code"
+            "isMultiSelect": true,
+            "defaultValue": "[\"oauth2_authorization_code\"]"
           },
           {
             "name": "clientId",
             "displayName": "Client ID",
             "type": "shortText",
             "ormType": "varchar",
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": false,
@@ -13752,7 +13801,7 @@
             "displayName": "Client Secret",
             "type": "longText",
             "ormType": "text",
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": true,
@@ -13766,7 +13815,7 @@
             "displayName": "Authorization URL",
             "type": "shortText",
             "ormType": "varchar",
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": false,
@@ -13780,7 +13829,7 @@
             "displayName": "Token URL",
             "type": "shortText",
             "ormType": "varchar",
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": false,
@@ -13808,7 +13857,7 @@
             "displayName": "UserInfo URL",
             "type": "shortText",
             "ormType": "varchar",
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": false,
@@ -13836,7 +13885,7 @@
             "displayName": "Scopes",
             "type": "longText",
             "ormType": "text",
-            "required": true,
+            "required": false,
             "unique": false,
             "index": false,
             "private": false,
@@ -13922,6 +13971,39 @@
             "relationCreateInverse": false,
             "relationCascade": "restrict",
             "relationModelModuleName": "solid-core"
+          },
+          {
+            "name": "authenticationType",
+            "displayName": "Authentication Type",
+            "type": "selectionStatic",
+            "ormType": "varchar",
+            "required": true,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false,
+            "selectionStaticValues": [
+              "oauth2_authorization_code:OAuth sign-in",
+              "api_key:API key or token"
+            ],
+            "selectionValueType": "string",
+            "isMultiSelect": false,
+            "defaultValue": "oauth2_authorization_code"
+          },
+          {
+            "name": "credentialFields",
+            "displayName": "Credential Fields",
+            "type": "json",
+            "ormType": "simple-json",
+            "required": false,
+            "unique": false,
+            "index": false,
+            "private": false,
+            "encrypt": false,
+            "isSystem": true,
+            "enableAuditTracking": false
           },
           {
             "name": "ownershipType",
@@ -16595,7 +16677,7 @@
       "displayName": "Agents",
       "name": "agentRegistry-menu-item",
       "sequenceNumber": 2,
-      "actionUserKey": "agentRegistry-list-action",
+      "actionUserKey": "agentRegistry-hub-action",
       "moduleUserKey": "solid-core",
       "menuGroupUserKey": "agent-builder-menu-group",
       "parentMenuItemUserKey": "",
@@ -20696,7 +20778,8 @@
             "attrs": {
               "name": "name",
               "isSearchable": true,
-              "sortable": true
+              "sortable": true,
+              "truncateAfter": 80
             }
           }
         ]
@@ -28840,6 +28923,14 @@
           {
             "type": "field",
             "attrs": {
+              "name": "displayName",
+              "isSearchable": true,
+              "sortable": true
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
               "name": "iconName",
               "label": "Icon",
               "isSearchable": false,
@@ -29006,6 +29097,12 @@
                         "type": "field",
                         "attrs": {
                           "name": "name"
+                        }
+                      },
+                      {
+                        "type": "field",
+                        "attrs": {
+                          "name": "displayName"
                         }
                       },
                       {
@@ -29870,6 +29967,14 @@
           {
             "type": "field",
             "attrs": {
+              "name": "displayName",
+              "isSearchable": true,
+              "sortable": true
+            }
+          },
+          {
+            "type": "field",
+            "attrs": {
               "name": "iconName",
               "label": "Icon",
               "isSearchable": false,
@@ -30018,6 +30123,12 @@
                             "type": "field",
                             "attrs": {
                               "name": "name"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "attrs": {
+                              "name": "displayName"
                             }
                           },
                           {
@@ -33897,7 +34008,7 @@
           {
             "type": "field",
             "attrs": {
-              "name": "authenticationType",
+              "name": "authenticationTypes",
               "sortable": false
             }
           },
@@ -34128,7 +34239,7 @@
                   {
                     "type": "field",
                     "attrs": {
-                      "name": "authenticationType"
+                      "name": "authenticationTypes"
                     }
                   },
                   {

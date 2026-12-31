@@ -33,7 +33,7 @@ export class AgentRegistry extends CommonEntity {
     @Column({ type: "varchar", nullable: true })
     webhookUrl: string | null;
 
-    /** Agent chat session in which SolidX Native proposed this agent; lets the UI reopen that chat. */
+    /** Agent chat session in which Ozzy proposed this agent; lets the UI reopen that chat. */
     @Column({ type: "varchar", nullable: true })
     proposalSessionId: string | null;
 

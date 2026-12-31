@@ -8,7 +8,6 @@ import {
     UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
-import { ERROR_MESSAGES } from 'src/constants/error-messages';
 import { CreateApiKeyDto } from 'src/dtos/create-api-key.dto';
 import { UpdateApiKeyDto } from 'src/dtos/update-api-key.dto';
 import { UserApiKey } from 'src/entities/user-api-key.entity';
@@ -18,6 +17,7 @@ import { UserApiKeyRepository } from 'src/repository/user-api-key.repository';
 import { PermissionMetadataService } from 'src/services/permission-metadata.service';
 import { AuthenticationService } from './authentication.service';
 import { EncryptionService } from './encryption.service';
+import { apiKeyDeviceKey, isLoginActive } from 'src/helpers/active-login';
 import { UserRepository } from 'src/repository/user.repository';
 
 const portalAccessTokenTtl = 300;
@@ -71,22 +71,31 @@ export class ApiKeyService {
         return { apiKey: rawKey, record };
     }
 
-    async validate(rawKey: string): Promise<ActiveUserData> {
-        const hashedKey = this.hash(rawKey);
-
-        // Bypass security rules for auth validation — must find the key regardless of caller context
+    /** The one check every use of a raw key goes through: active, unexpired, and owned by an active user. */
+    private async requireUsableKey(rawKey: string): Promise<UserApiKey> {
+        if (typeof rawKey !== 'string' || !rawKey) throw new UnauthorizedException();
         const keyRecord = await this.apiKeyRepository.findOne({
-            where: { hashedKey, isActive: true },
+            where: { hashedKey: this.hash(rawKey), isActive: true },
             relations: ['user', 'user.roles'],
         });
 
-        if (!keyRecord) {
+        if (!keyRecord?.user?.active) {
             throw new UnauthorizedException();
         }
 
-        if (keyRecord.expiresAt && keyRecord.expiresAt < new Date()) {
+        if (keyRecord.expiresAt && keyRecord.expiresAt.getTime() <= Date.now()) {
             throw new UnauthorizedException('API key expired');
         }
+        return keyRecord;
+    }
+
+    /** Refuse a signed token once its user is deactivated or the API key it came from stops being usable. */
+    async requireActiveLogin(userId: number, deviceKey?: string): Promise<void> {
+        if (!await isLoginActive(this.apiKeyRepository.manager, userId, deviceKey)) throw new UnauthorizedException();
+    }
+
+    async validate(rawKey: string): Promise<ActiveUserData> {
+        const keyRecord = await this.requireUsableKey(rawKey);
 
         // Fire-and-forget — does not need security rule context
         this.apiKeyRepository.update(keyRecord.id, { lastUsedAt: new Date() }).catch((err) => {
@@ -218,23 +227,8 @@ export class ApiKeyService {
     }
 
     async apiKeyMe(apiKey: string) {
-
-        const hasedKey = this.hash(apiKey);
-        const apiKeyRecord = await this.apiKeyRepository.findOne({
-            where: {
-                hashedKey: hasedKey,
-            },
-            relations: {
-                user: {
-                    roles: true
-                }
-            }
-        });
-
-        if (!apiKeyRecord) {
-            throw new UnauthorizedException(ERROR_MESSAGES.INVALID_CREDENTIALS);
-        }
-
+        // The caller may have authenticated another way, so the guard does not vouch for this key.
+        const apiKeyRecord = await this.requireUsableKey(apiKey);
         const user = apiKeyRecord.user;
 
         // Keyed on the API key record so every call for this key reuses one
@@ -248,7 +242,7 @@ export class ApiKeyService {
         // is a permanent credential, so a failed refresh just re-mints.
         const tokens = await this.authenticationService.generateTokens(
             user,
-            `apikey-${apiKeyRecord.id}`,
+            apiKeyDeviceKey(apiKeyRecord.id),
         );
 
 

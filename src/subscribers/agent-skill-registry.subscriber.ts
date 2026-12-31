@@ -177,6 +177,7 @@ export class AgentSkillRegistrySubscriber implements EntitySubscriberInterface<A
             const index = skills.findIndex((item: { name: string }) => item.name === skill.name);
             const entry = {
                 name: skill.name,
+                displayName: skill.displayName,
                 type: skill.type,
                 iconName: skill.iconName,
                 description: skill.description,

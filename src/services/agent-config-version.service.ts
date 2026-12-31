@@ -5,6 +5,7 @@ import { CommonEntity } from '../entities/common.entity';
 import { AgentRegistry } from '../entities/agent-registry.entity';
 import { CRUDService } from './crud.service';
 import { SolidBaseRepository } from '../repository/solid-base.repository';
+import { changesOnlyDisplayName } from '../helpers/display-name-update';
 import { ModuleMetadataHelperService } from '../helpers/module-metadata-helper.service';
 import { syncEntityTagsToModuleMetadataJson } from '../subscribers/agenthub-metadata-sync.util';
 
@@ -179,6 +180,9 @@ export abstract class AgentConfigCatalogService<T extends CommonEntity & {
   }
 
   override async update(id: number, updateDto: any, files: Express.Multer.File[] = [], isPartialUpdate = false, solidRequestContext: any = {}, isUpdate = false): Promise<T> {
+    if (changesOnlyDisplayName(updateDto, isPartialUpdate, files)) {
+      return super.update(id, updateDto, files, isPartialUpdate, solidRequestContext, isUpdate);
+    }
     await this.assertEditable([id]);
     const before = await this.agentIds([id]);
     const saved = await super.update(id, updateDto, files, isPartialUpdate, solidRequestContext, isUpdate);
