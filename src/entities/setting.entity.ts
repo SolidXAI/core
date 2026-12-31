@@ -2,6 +2,7 @@ import { CommonEntity } from 'src/entities/common.entity'
 import { Entity, Column, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { User } from 'src/entities/user.entity'
 import { ModuleMetadata } from './module-metadata.entity';
+import { getColumnType } from '../helpers/typeorm-db-helper';
 
 @Entity("ss_setting")
 export class Setting extends CommonEntity {
@@ -10,7 +11,7 @@ export class Setting extends CommonEntity {
     @Column({ type: "varchar", nullable: false })
     key: string;
 
-    @Column({ type: "varchar", nullable: true })
+    @Column({ nullable: true, ...getColumnType('unlimitedVarchar') })
     value: string;
 
     @Column({ name: "type", type: "varchar", nullable: true })

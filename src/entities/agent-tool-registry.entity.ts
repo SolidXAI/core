@@ -34,7 +34,7 @@ export class AgentToolRegistry extends CommonEntity {
     @Column({ type: "varchar", default: "inactive" })
     status: string = "inactive";
 
-    @Column({ type: "text", nullable: true })
+    @Column({ nullable: true, ...getColumnType('longText') })
     lastLoadError: string;
 
     /** Agent chat session in which Ozzy drafted this tool; lets the UI reopen that chat. */

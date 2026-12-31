@@ -32,6 +32,16 @@ const SIMPLE_JSON_LARGE_TEXT_MAP: Record<DatasourceType, ColumnOptions> = {
     [DatasourceType.oracle]: { type: "clob" },
 };
 
+// For existing "varchar" columns that need long values. PostgreSQL varchar already has no length limit, so it stays as is:
+// changing it to "text" would make TypeORM drop and re-add the column. On SQL Server a plain varchar is only 255 characters.
+const UNLIMITED_VARCHAR_MAP: Record<DatasourceType, ColumnOptions> = {
+    [DatasourceType.postgres]: { type: "varchar" },
+    [DatasourceType.mssql]: { type: "nvarchar", length: "max" },
+    [DatasourceType.mysql]: { type: "varchar" },
+    [DatasourceType.mariadb]: { type: "varchar" },
+    [DatasourceType.oracle]: { type: "varchar" },
+};
+
 const DECIMAL_MAP: Record<DatasourceType, ColumnOptions> = {
     [DatasourceType.postgres]: { type: "float4" },
     [DatasourceType.mssql]: { type: "float" },
@@ -93,30 +103,49 @@ export function buildCastToText(driver: string, colExpr: string): string {
     }
 }
 
+/**
+ * Column options for the database that SolidX Core runs on. Each case below is one of:
+ * - Built-in: a real SolidX field type, listed in `SolidFieldType` (create-field-metadata.dto.ts).
+ * - Pseudo: not a SolidX field type. It exists only here, for Core entities whose column must differ per database,
+ *   so do not use it as a field's type in module metadata.
+ */
 export function getColumnType(solidType: string): ColumnOptions {
     switch (solidType) {
+        // Built-in SolidX field type.
         case "longText":
+        // Built-in SolidX field type.
         case "richText":
             return LONG_TEXT_MAP[solidCoreDbType];
 
+        // Pseudo type: an existing varchar column that needs long values. Stays varchar on PostgreSQL, nvarchar(max) on SQL Server.
+        case "unlimitedVarchar":
+            return UNLIMITED_VARCHAR_MAP[solidCoreDbType];
+
+        // Pseudo type: a TypeORM simple-json column with large payloads. Becomes longtext on MySQL/MariaDB. Not the built-in "json" type.
         case "simpleJsonLargeText":
             return SIMPLE_JSON_LARGE_TEXT_MAP[solidCoreDbType];
 
+        // Built-in SolidX field type.
         case "decimal":
             return DECIMAL_MAP[solidCoreDbType];
 
+        // Built-in SolidX field type.
         case "boolean":
             return BOOLEAN_MAP[solidCoreDbType];
 
+        // Built-in SolidX field type.
         case "bigint":
             return BIGINT_MAP[solidCoreDbType];
 
+        // Built-in SolidX field type.
         case "datetime":
             return DATE_TIME_MAP[solidCoreDbType];
 
+        // Pseudo type: a date and time stored with its time zone. The built-in "datetime" type has no time zone.
         case "datetimeWithTimezone":
             return DATE_TIME_WITH_TIMEZONE_MAP[solidCoreDbType];
 
+        // Any other type, built-in or not: no override, so the options set on the entity's @Column apply.
         default:
             return {};
     }
