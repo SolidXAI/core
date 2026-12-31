@@ -3,6 +3,7 @@ import { Entity, Column, Index, JoinColumn, JoinTable, ManyToMany, ManyToOne, On
 import { ModuleMetadata } from 'src/entities/module-metadata.entity';
 import { AgentHubTag } from './agent-hub-tag.entity';
 import { AgentSkill } from './agent-skill.entity'
+import { getColumnType } from 'src/helpers/typeorm-db-helper';
 
 @Entity('ss_agent_skill_registry')
 export class AgentSkillRegistry extends CommonEntity {
@@ -20,10 +21,10 @@ export class AgentSkillRegistry extends CommonEntity {
     @Column({ type: "varchar", nullable: true })
     iconName?: string;
 
-    @Column({ type: "text" })
+    @Column({ ...getColumnType('longText') })
     description: string;
 
-    @Column({ type: "text" })
+    @Column({ ...getColumnType('longText') })
     body: string;
 
     /** Agent chat session in which Ozzy drafted this skill; lets the UI reopen that chat. */

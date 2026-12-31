@@ -19,7 +19,7 @@ export class AgentHumanRequest extends CommonEntity {
     @Column({ type: "varchar" })
     kind: string;
 
-    @Column({ type: "text" })
+    @Column({ ...getColumnType('longText') })
     question: string;
 
     @Column({ type: "text", nullable: true })
