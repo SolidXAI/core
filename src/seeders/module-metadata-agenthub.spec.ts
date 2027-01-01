@@ -4,7 +4,6 @@ import { AgentSkill } from '../entities/agent-skill.entity';
 import { AgentSkillRegistry } from '../entities/agent-skill-registry.entity';
 import { AgentTool } from '../entities/agent-tool.entity';
 import { AgentRole } from '../entities/agent-role.entity';
-import { AgentSecret } from '../entities/agent-secret.entity';
 import { AgentToolRegistry } from '../entities/agent-tool-registry.entity';
 import { AgentToolCategory } from '../entities/agent-tool-category.entity';
 import { AgentToolGroup } from '../entities/agent-tool-group.entity';
@@ -114,7 +113,7 @@ describe('AgentHub metadata seeding', () => {
         const repositories = new Map<any, any>([
             [AgentRegistry, agentRepo], [AgentSkillRegistry, skillRepo], [AgentToolRegistry, toolRepo],
             [AgentSkill, agentSkillRepo], [AgentTool, agentToolRepo],
-            [AgentRole, { delete: async () => undefined }], [AgentSecret, { delete: async () => undefined }],
+            [AgentRole, { delete: async () => undefined }],
         ]);
         seeder.dataSource = { getRepository: (entity: any) => repositories.get(entity) };
         seeder.getAgentHubSeedModule = async () => module;
@@ -166,5 +165,18 @@ describe('AgentHub metadata seeding', () => {
         it('stops when a listed tool does not exist', async () => {
             await expect(seed(null, null)).rejects.toThrow('Cannot link tool group jira: tool search was not found.');
         });
+    });
+
+    it('skips the retired agent secret permissions of a role, and never sends an emptied list', async () => {
+        const seeder = Object.create(ModuleMetadataSeederService.prototype) as any;
+        const addPermissionsToRole = jest.fn();
+        seeder.getSeedArray = (records: any[]) => records;
+        seeder.timeOperation = async (_name: string, run: () => any) => run();
+        seeder.roleService = { createRolesIfNotExists: async () => [], addPermissionsToRole };
+        await seeder.seedRoles({ roles: [
+            { name: 'Editor', permissions: ['AgentSecretController.create', { name: 'AgentToolController.create' }] },
+            { name: 'Old', permissions: ['AgentSecretController.findMany'] },
+        ] });
+        expect(addPermissionsToRole.mock.calls).toEqual([['Editor', ['AgentToolController.create']]]);
     });
 });

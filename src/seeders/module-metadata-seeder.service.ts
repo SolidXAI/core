@@ -46,7 +46,6 @@ import { AgentToolRegistry } from '../entities/agent-tool-registry.entity';
 import { AgentToolCategory } from '../entities/agent-tool-category.entity';
 import { AgentToolGroup } from '../entities/agent-tool-group.entity';
 import { afterSchemaChange, hasRequiredValues } from '../helpers/agent-tool-group-configuration';
-import { AgentSecret } from '../entities/agent-secret.entity';
 import { AgentRole } from '../entities/agent-role.entity';
 import { Secret } from '../entities/secret.entity';
 import { MenuItemMetadata } from '../entities/menu-item-metadata.entity';
@@ -892,21 +891,19 @@ export class ModuleMetadataSeederService {
         const agentToolRepo = this.dataSource.getRepository(AgentTool);
         const roleRepo = this.dataSource.getRepository(RoleMetadata);
         const agentRoleRepo = this.dataSource.getRepository(AgentRole);
-        const secretRepo = this.dataSource.getRepository(Secret);
-        const agentSecretRepo = this.dataSource.getRepository(AgentSecret);
         let upserted = 0;
         for (const record of agents) {
             const recordModule = await this.getAgentHubSeedModule(record, defaultModule);
             const existing = await repo.findOne({ where: { name: record.name }, relations: { module: true, tags: true }, withDeleted: true });
             if (existing?.deletedAt) continue;
-            const { tags: tagNames = [], moduleUserKey, agentSkills = [], agentTools = [], agentRoles = [], agentSecrets = [], ...data } = record;
+            // Metadata files written by older versions still list agentSecrets: agents no longer have them.
+            const { tags: tagNames = [], moduleUserKey, agentSkills = [], agentTools = [], agentRoles = [], agentSecrets: _ignored, ...data } = record;
             const tags = await this.getAgentHubSeedTags(tagNames, record.name);
             let agent = existing;
             if (existing) {
                 await agentSkillRepo.delete({ agentRegistry: { id: existing.id } });
                 await agentToolRepo.delete({ agentRegistry: { id: existing.id } });
                 await agentRoleRepo.delete({ agentRegistry: { id: existing.id } });
-                await agentSecretRepo.delete({ agentRegistry: { id: existing.id } });
                 agent = await repo.save({ ...existing, ...data, name: existing.name, module: recordModule, tags });
                 upserted++;
             } else {
@@ -942,15 +939,6 @@ export class ModuleMetadataSeederService {
                 if (!role) throw new Error(`Cannot link agent ${record.name}: role ${roleName} was not found.`);
                 const agentRoleKey = typeof link === 'string' ? undefined : link.agentRoleKey;
                 await agentRoleRepo.save(agentRoleRepo.create({ agentRegistry: agent, roleMetadata: role, agentRoleKey }));
-                upserted++;
-            }
-
-            for (const link of agentSecrets) {
-                const secretKey = typeof link === 'string' ? link : link.key;
-                const secret = await secretRepo.findOneBy({ key: secretKey });
-                if (!secret) throw new Error(`Cannot link agent ${record.name}: secret ${secretKey} was not found.`);
-                const envVarName = typeof link === 'string' ? undefined : link.envVarName;
-                await agentSecretRepo.save(agentSecretRepo.create({ agentRegistry: agent, secret, envVarName }));
                 upserted++;
             }
         }
@@ -1107,11 +1095,16 @@ export class ModuleMetadataSeederService {
         // Every role configuration in the seeder json can optionally have a permissions attribute. 
         for (const role of roles) {
             if (role.permissions) {
+                const names = role.permissions
+                    .map((permission: any) => typeof permission === 'string' ? permission : permission?.name)
+                    .filter(Boolean);
+                // Metadata files of older versions still list these, but agents no longer have secrets.
+                const permissionNames = names.filter((name: string) => !name.startsWith('AgentSecretController.'));
+                // An empty list would add every permission to the role.
+                if (names.length && !permissionNames.length) continue;
                 await this.timeOperation('role-add-permissions', () => this.roleService.addPermissionsToRole(
                     role.name,
-                    role.permissions
-                        .map((permission: any) => typeof permission === 'string' ? permission : permission?.name)
-                        .filter(Boolean),
+                    permissionNames,
                 ), {
                     moduleName: overallMetadata?.moduleMetadata?.name,
                     component: 'roles',

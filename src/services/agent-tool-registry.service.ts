@@ -12,6 +12,7 @@ import { AgentTool } from '../entities/agent-tool.entity';
 import { AgentConfigCatalogService } from './agent-config-version.service';
 import { AgentToolRegistry } from '../entities/agent-tool-registry.entity';
 import { AgentToolRegistryRepository } from '../repository/agent-tool-registry.repository';
+import { secretKeysOf } from '../helpers/agent-tool-group-configuration';
 import { changesOnlyDisplayName } from '../helpers/display-name-update';
 import { CreateAgentToolRegistryDto } from '../dtos/create-agent-tool-registry.dto';
 import { UpdateAgentToolRegistryDto } from '../dtos/update-agent-tool-registry.dto';
@@ -144,63 +145,35 @@ export class AgentToolRegistryService extends AgentConfigCatalogService<AgentToo
     });
   }
 
-  private async readToolConfig(tool: AgentToolRegistry, checksum: string): Promise<{ success: boolean; message: string; requiredSecrets: string[] }> {
-    const result = await this.runLifecycleScript({ tool_id: tool.id, checksum, phase: 'config' });
-    const requiredSecrets = result.required_secrets;
-    if (result.success !== true || !Array.isArray(requiredSecrets)
-        || requiredSecrets.some((key) => typeof key !== 'string' || !key.trim())
-        || new Set(requiredSecrets).size !== requiredSecrets.length) {
-      return { success: false, message: String(result.message ?? 'The tool returned an invalid configuration.'), requiredSecrets: [] };
-    }
-    return { success: true, message: String(result.message ?? 'Configuration declaration checked.'), requiredSecrets };
-  }
-
-  async checkTool(id: number, phase: string, checksum: string) {
-    if (phase !== 'config' && phase !== 'init') throw new BadRequestException('Phase must be config or init.');
-    const tool = await this.repo.findOne({ where: { id } });
+  /** Runs the tool's init with the secrets of its group's settings. */
+  async checkTool(id: number, checksum: string) {
+    const tool = await this.repo.findOne({ where: { id }, relations: { toolGroup: true } });
     if (!tool) throw new NotFoundException(`Tool ${id} was not found.`);
     if (!['custom', 'thirdparty'].includes(tool.type)) throw new BadRequestException('Only custom and third-party tools can be checked.');
     const currentChecksum = createHash('sha256').update(tool.sourceCode ?? '', 'utf8').digest('hex');
     if (!checksum || checksum !== currentChecksum) throw new ConflictException('Tool source changed. Save the tool again before running checks.');
 
-    const config = await this.readToolConfig(tool, currentChecksum);
-    if (!config.success) {
+    const requiredSecrets = secretKeysOf(tool.toolGroup?.configurationSchema, tool.toolGroup?.configurationValues);
+    const resolvedSecrets = await this.secretService.resolveAvailable(requiredSecrets);
+    const missingSecrets = requiredSecrets.filter((key) => !(key in resolvedSecrets));
+    if (missingSecrets.length) {
       return {
-        toolId: id, checksum, phase,
-        config: { status: 'failed', message: config.message, requiredSecrets: [], missingSecrets: [] },
-        init: { status: 'skipped', message: 'Configuration must pass before initialization can run.' },
+        toolId: id, checksum,
+        init: { status: 'failed', message: 'Configure all required active secrets before initializing this tool.', requiredSecrets, missingSecrets },
       };
     }
 
-    const resolvedSecrets = phase === 'init'
-      ? await this.secretService.resolveAvailable(config.requiredSecrets)
-      : undefined;
-    const available = phase === 'config'
-      ? await this.secretService.findAvailableKeys(config.requiredSecrets)
-      : Object.keys(resolvedSecrets ?? {});
-    const missingSecrets = config.requiredSecrets.filter((key) => !available.includes(key));
-    const configStep = {
-      status: missingSecrets.length ? 'failed' : 'passed',
-      message: missingSecrets.length ? 'Configure all required active secrets before initializing this tool.' : config.message,
-      requiredSecrets: config.requiredSecrets,
-      missingSecrets,
-    };
-    if (missingSecrets.length || phase === 'config') {
-      return {
-        toolId: id, checksum, phase, config: configStep,
-        init: { status: 'skipped', message: missingSecrets.length ? 'Required secrets must be configured first.' : 'Run initialization after configuration passes.' },
-      };
-    }
-
-    const secretValues = Object.fromEntries(Object.entries(resolvedSecrets ?? {}).map(([key, value]) => [
+    const secretValues = Object.fromEntries(Object.entries(resolvedSecrets).map(([key, value]) => [
       key, typeof value === 'string' ? value : JSON.stringify(value),
     ]));
-    const init = await this.runLifecycleScript({
-      tool_id: id, checksum, phase: 'init', secret_values: secretValues,
-    });
+    const init = await this.runLifecycleScript({ tool_id: id, checksum, secret_values: secretValues });
     return {
-      toolId: id, checksum, phase, config: configStep,
-      init: { status: init.success === true ? 'passed' : 'failed', message: String(init.message ?? (init.success ? 'Initialization check passed.' : 'Initialization check failed.')) },
+      toolId: id, checksum,
+      init: {
+        status: init.success === true ? 'passed' : 'failed',
+        message: String(init.message || (init.success ? 'Initialization check passed.' : 'Initialization check failed.')),
+        requiredSecrets, missingSecrets,
+      },
     };
   }
 
@@ -237,7 +210,7 @@ export class AgentToolRegistryService extends AgentConfigCatalogService<AgentToo
         && existing && ['custom', 'thirdparty'].includes(existing.type)) {
       const checkedChecksum = createHash('sha256').update(existing.sourceCode ?? '', 'utf8').digest('hex');
       if (updateDto.checksum !== checkedChecksum) {
-        throw new ConflictException('Tool source changed after checks. Run configuration and initialization again.');
+        throw new ConflictException('Tool source changed after checks. Run the initialization check again.');
       }
       if (existing.toolGroup?.configured === false) {
         throw new BadRequestException(`Configure the tool group "${existing.toolGroup.title}" before publishing this tool.`);

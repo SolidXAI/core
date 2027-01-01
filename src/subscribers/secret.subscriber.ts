@@ -5,20 +5,17 @@ import { DataSource, EntityManager, EntitySubscriberInterface, InsertEvent, Remo
 import { SOLID_CORE_MODULE_NAME } from 'src/constants';
 import { Secret } from 'src/entities/secret.entity';
 import { ModuleMetadataHelperService } from 'src/helpers/module-metadata-helper.service';
-import { AgentSecret } from 'src/entities/agent-secret.entity';
-import { AgentRegistrySubscriber } from './agent-registry.subscriber';
 import { withMetadataFileLock } from './agenthub-metadata-sync.util';
 
 @Injectable()
 export class SecretSubscriber implements EntitySubscriberInterface<Secret> {
     private readonly logger = new Logger(SecretSubscriber.name);
     private readonly previousSecrets = new Map<number, { key: string; moduleName?: string }>();
-    private readonly deletedSecrets = new Map<number, { key: string; moduleName?: string; agentIds: number[] }>();
+    private readonly deletedSecrets = new Map<number, { key: string; moduleName?: string }>();
 
     constructor(
         @InjectDataSource() dataSource: DataSource,
         private readonly helper: ModuleMetadataHelperService,
-        private readonly agentRegistrySubscriber: AgentRegistrySubscriber,
     ) {
         dataSource.subscribers.push(this);
     }
@@ -70,7 +67,7 @@ export class SecretSubscriber implements EntitySubscriberInterface<Secret> {
             return;
         }
 
-        await this.removeDeletedSecret(event.entity?.id ?? event.databaseEntity?.id ?? event.entityId, event.manager);
+        await this.removeDeletedSecret(event.entity?.id ?? event.databaseEntity?.id ?? event.entityId);
     }
 
     async afterSoftRemove(event: SoftRemoveEvent<Secret>) {
@@ -79,7 +76,7 @@ export class SecretSubscriber implements EntitySubscriberInterface<Secret> {
             return;
         }
 
-        await this.removeDeletedSecret(event.entity?.id ?? event.databaseEntity?.id ?? event.entityId, event.manager);
+        await this.removeDeletedSecret(event.entity?.id ?? event.databaseEntity?.id ?? event.entityId);
     }
 
     async afterUpdate(event: UpdateEvent<Secret>) {
@@ -111,32 +108,15 @@ export class SecretSubscriber implements EntitySubscriberInterface<Secret> {
         if (!id) return;
         const secret = await manager.getRepository(Secret).findOne({ where: { id }, relations: { module: true } });
         if (!secret) return;
-
-        // --- Agent links: capture linked agents now; the DB cascade removes these links on delete ---
-        const links = await manager.getRepository(AgentSecret).find({
-            where: { secret: { id } },
-            relations: { agentRegistry: true },
-        });
-        this.deletedSecrets.set(id, {
-            key: secret.key,
-            moduleName: secret.module?.name,
-            agentIds: links.map((link) => link.agentRegistry.id),
-        });
+        this.deletedSecrets.set(id, { key: secret.key, moduleName: secret.module?.name });
     }
 
-    private async removeDeletedSecret(id: number | undefined, manager: EntityManager): Promise<void> {
+    private async removeDeletedSecret(id: number | undefined): Promise<void> {
         if (!id) return;
         const secret = this.deletedSecrets.get(id);
         this.deletedSecrets.delete(id);
         if (!secret) return;
-
-        // --- Secret update: remove the secret entry ---
         await this.removeSecret(secret.moduleName, secret.key);
-
-        // --- Agent update: rewrite the secret list of every agent that used it (one at a time) ---
-        for (const agentId of secret.agentIds) {
-            await this.agentRegistrySubscriber.writeAgentSecretsToMetadata(agentId, manager);
-        }
     }
 
     private async writeSecret(secret: Secret): Promise<void> {

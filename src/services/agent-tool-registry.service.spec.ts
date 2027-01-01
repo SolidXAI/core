@@ -90,3 +90,40 @@ it('sends a new display name on as it is, without a checksum', async () => {
   expect(await service.update(1, { displayName: 'Probe' } as any, [], true)).toEqual({ id: 1, displayName: 'Probe' });
   expect(await service.update(1, { displayName: 'Probe', description: 'New' } as any, [], true)).toMatchObject({ checksum });
 });
+
+describe('checkTool', () => {
+  const group = { configurationSchema: [{ name: 'apiUrl', type: 'secret' }], configurationValues: { apiUrl: '$API_URL' } };
+
+  function checkFixture(available: Record<string, any>, result: any = { success: true, message: 'Ready.' }) {
+    const { service, row } = fixture();
+    row.toolGroup = group;
+    (service as any).secretService = { resolveAvailable: jest.fn(async () => available) };
+    const run = jest.spyOn(service as any, 'runLifecycleScript').mockResolvedValue(result);
+    return { service, row, run };
+  }
+
+  it("runs only init, with the secrets of the group's settings", async () => {
+    const { service, run } = checkFixture({ API_URL: 'https://api.test' });
+    expect(await service.checkTool(1, checksum)).toEqual({
+      toolId: 1, checksum, init: { status: 'passed', message: 'Ready.', requiredSecrets: ['API_URL'], missingSecrets: [] },
+    });
+    expect(run.mock.calls).toEqual([[{ tool_id: 1, checksum, secret_values: { API_URL: 'https://api.test' } }]]);
+  });
+
+  it('names a missing secret and does not start the tool', async () => {
+    const { service, run } = checkFixture({});
+    expect((await service.checkTool(1, checksum)).init).toMatchObject({ status: 'failed', missingSecrets: ['API_URL'] });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('checks a tool without a group and reports a failed init', async () => {
+    const { service, row, run } = checkFixture({}, { success: false, message: 'Service is down.' });
+    row.toolGroup = null;
+    expect((await service.checkTool(1, checksum)).init).toEqual({ status: 'failed', message: 'Service is down.', requiredSecrets: [], missingSecrets: [] });
+    expect(run).toHaveBeenCalledWith({ tool_id: 1, checksum, secret_values: {} });
+  });
+
+  it('refuses source that changed since it was saved', async () => {
+    await expect(checkFixture({}).service.checkTool(1, 'old')).rejects.toThrow('Tool source changed');
+  });
+});
