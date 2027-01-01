@@ -20,13 +20,13 @@ export class AgentRegistry extends CommonEntity {
     @Column({ type: "varchar" })
     title: string;
 
-    @Column({ type: "text", nullable: true })
+    @Column({ nullable: true, ...getColumnType('longText') })
     description: string;
 
     @Column({ type: "varchar", nullable: true })
     iconName: string;
 
-    @Column({ type: "text" })
+    @Column({ ...getColumnType('longText') })
     systemPrompt: string;
 
     @Column({ type: "varchar", nullable: true })

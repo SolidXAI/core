@@ -1,6 +1,7 @@
 import { CommonEntity } from 'src/entities/common.entity';
 import { Check, Column, Entity, Index, JoinColumn, ManyToOne, Unique } from 'typeorm';
 import { AgentSession } from './agent-session.entity';
+import { getColumnType } from 'src/helpers/typeorm-db-helper';
 
 /**
  * Full, redacted originals of context that AgentHub auto-compaction removed from a session's model
@@ -37,7 +38,7 @@ export class AgentContextArchive extends CommonEntity {
     @Column({ type: "varchar", nullable: true })
     compactionId: string | null;
 
-    @Column({ type: "text" })
+    @Column({ ...getColumnType('longText') })
     content: string;
 
     @Column({ type: "integer", default: 0 })

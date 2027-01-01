@@ -14,7 +14,7 @@ export class AgentToolGroup extends CommonEntity {
     @Column({ type: 'varchar' })
     title: string;
 
-    @Column({ type: 'text', nullable: true })
+    @Column({ nullable: true, ...getColumnType('longText') })
     description?: string;
 
     @Column({ type: 'varchar', nullable: true })

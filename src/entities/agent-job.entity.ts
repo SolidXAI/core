@@ -22,7 +22,7 @@ export class AgentJob extends CommonEntity {
     @Column({ type: "varchar", default: "start" })
     kind: string = "start";
 
-    @Column({ type: "text", nullable: true })
+    @Column({ nullable: true, ...getColumnType('longText') })
     input: string;
 
     @Column({ type: "text" })
@@ -59,7 +59,7 @@ export class AgentJob extends CommonEntity {
     @Column({ type: "integer", nullable: true })
     maxSteps: number;
 
-    @Column({ type: "text", nullable: true })
+    @Column({ nullable: true, ...getColumnType('longText') })
     result: string;
 
     @Column({ type: "text", nullable: true })

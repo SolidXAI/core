@@ -4,6 +4,7 @@ import { ModuleMetadata } from 'src/entities/module-metadata.entity';
 import { AgentHubTag } from './agent-hub-tag.entity';
 import { AgentTool } from './agent-tool.entity'
 import { AgentToolGroup } from './agent-tool-group.entity';
+import { getColumnType } from 'src/helpers/typeorm-db-helper';
 
 @Entity('ss_agent_tool_registry')
 export class AgentToolRegistry extends CommonEntity {
@@ -21,10 +22,10 @@ export class AgentToolRegistry extends CommonEntity {
     @Column({ type: "varchar", nullable: true })
     iconName?: string;
 
-    @Column({ type: "text" })
+    @Column({ ...getColumnType('longText') })
     description: string;
 
-    @Column({ type: "text" })
+    @Column({ ...getColumnType('longText') })
     sourceCode: string = "";
 
     @Column({ type: "varchar", nullable: true })
@@ -33,7 +34,7 @@ export class AgentToolRegistry extends CommonEntity {
     @Column({ type: "varchar", default: "inactive" })
     status: string = "inactive";
 
-    @Column({ type: "text", nullable: true })
+    @Column({ nullable: true, ...getColumnType('longText') })
     lastLoadError: string;
 
     /** Agent chat session in which Ozzy drafted this tool; lets the UI reopen that chat. */

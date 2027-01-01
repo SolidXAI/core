@@ -3,6 +3,7 @@ import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { User } from './user.entity';
 import { AgentRegistry } from './agent-registry.entity';
 import { AgentSession } from './agent-session.entity';
+import { getColumnType } from 'src/helpers/typeorm-db-helper';
 
 @Entity('ss_agent_user_memory')
 @Index('ix_ss_agent_user_memory_owner_recent', ['user', 'agent', 'deletedAt', 'updatedAt', 'id'])
@@ -16,7 +17,7 @@ export class AgentUserMemory extends CommonEntity {
     @JoinColumn()
     agent: AgentRegistry;
 
-    @Column({ type: 'text' })
+    @Column({ ...getColumnType('longText') })
     memory: string;
 
     @Column({ type: 'varchar' })
