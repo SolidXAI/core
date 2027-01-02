@@ -2,7 +2,6 @@ import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
 import { CommonEntity } from "./common.entity";
 import { EmailTemplate } from "./email-template.entity";
 import { getColumnType } from 'src/helpers/typeorm-db-helper';
-import { IndentLogger } from "@angular-devkit/core/src/logger";
 
 @Entity("ss_email_attachment")
 export class EmailAttachment extends CommonEntity {
