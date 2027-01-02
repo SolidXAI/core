@@ -1800,8 +1800,8 @@ export class AuthenticationService {
       );
     }
 
-    // On forced password change, disallow saving the same password again (except for sa).
-    if (user.forcePasswordChange && user.username !== "sa") {
+    // On forced password change, disallow saving the same password again.
+    if (user.forcePasswordChange) {
       const isSameAsCurrent = await this.hashingService.compare(
         changePasswordDto.newPassword,
         user.password,
