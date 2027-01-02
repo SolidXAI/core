@@ -2,7 +2,6 @@ import { BadRequestException, Injectable, Logger, OnApplicationBootstrap } from 
 import { ModuleRef } from '@nestjs/core';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { EntityManager, In, IsNull } from 'typeorm';
-import { AgentTool } from '../entities/agent-tool.entity';
 import { AgentToolGroup } from '../entities/agent-tool-group.entity';
 import { AgentToolRegistry } from '../entities/agent-tool-registry.entity';
 import { Secret } from '../entities/secret.entity';
@@ -10,7 +9,6 @@ import { afterSchemaChange, assertConnectionSettings, hasRequiredValues, secretK
 import { requireSharedConnection } from '../helpers/shared-external-connection';
 import { AgentToolGroupRepository } from '../repository/agent-tool-group.repository';
 import { AgentToolGroupSubscriber } from '../subscribers/agent-tool-group.subscriber';
-import { AgentSecretService } from './agent-secret.service';
 import { CRUDService } from './crud.service';
 
 /** Groups whose saved values use one of these secrets need to be set up again: the secret is gone, renamed or switched off. */
@@ -37,7 +35,6 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
         readonly entityManager: EntityManager,
         readonly repo: AgentToolGroupRepository,
         readonly moduleRef: ModuleRef,
-        readonly agentSecretService: AgentSecretService,
     ) {
         super(entityManager, repo, 'agentToolGroup', 'agent-hub', moduleRef);
     }
@@ -99,8 +96,6 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
      *
      * Keeps `configured` up to date, whatever the caller sent for it: saving values makes it true when they are complete, and
      * asking for other settings makes it false until someone saves the values again.
-     *
-     * Saving values also links the secrets they refer to, to every agent that has a tool of this group.
      */
     override async update(id: number, dtoAsSent: any, files: Express.Multer.File[] = [], isPartialUpdate: boolean = false, solidRequestContext: any = {}, isUpdate: boolean = false): Promise<AgentToolGroup> {
         const { configured: _ignored, ...updateDto } = dtoAsSent;
@@ -115,7 +110,6 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
             }
         }
         const saved = await super.update(id, updateDto, files, isPartialUpdate, solidRequestContext, isUpdate);
-        if (nextValues !== undefined) await this.linkSecretsToAgents(id);
         // Changing only the categories does not reach the subscriber, as for the tags of a tool.
         if ('categoriesCommand' in updateDto) {
             await this.moduleRef.get(AgentToolGroupSubscriber, { strict: false }).writeGroupToMetadata(id, this.entityManager);
@@ -139,13 +133,5 @@ export class AgentToolGroupService extends CRUDService<AgentToolGroup> implement
     override async deleteMany(ids: number[], solidRequestContext: any = {}): Promise<any> {
         if (ids?.length) await this.assertNoBuiltInTools(ids);
         return super.deleteMany(ids, solidRequestContext);
-    }
-
-    private async linkSecretsToAgents(groupId: number): Promise<void> {
-        const group = await this.repo.findOne({ where: { id: groupId } });
-        const links = await this.entityManager.getRepository(AgentTool).find({
-            where: { agentToolRegistry: { toolGroup: { id: groupId } } }, relations: { agentRegistry: true },
-        });
-        for (const agentId of new Set(links.map((link) => link.agentRegistry.id))) await this.agentSecretService.linkGroupSecrets(agentId, group);
     }
 }

@@ -5,7 +5,6 @@ import { AgentHubTag } from './agent-hub-tag.entity';
 import { AgentTool } from './agent-tool.entity';
 import { AgentSkill } from './agent-skill.entity';
 import { AgentRole } from './agent-role.entity';
-import { AgentSecret } from './agent-secret.entity';
 import { AgentProcess } from './agent-process.entity';
 import { AgentSession } from './agent-session.entity';
 import { AgentJob } from './agent-job.entity'
@@ -97,9 +96,6 @@ export class AgentRegistry extends CommonEntity {
 
     @OneToMany(() => AgentRole, agentRole => agentRole.agentRegistry, { cascade: true })
     agentRoles: AgentRole[];
-
-    @OneToMany(() => AgentSecret, agentSecret => agentSecret.agentRegistry, { cascade: true })
-    agentSecrets: AgentSecret[];
 
     @OneToMany(() => AgentProcess, agentProcess => agentProcess.agent, { cascade: true })
     agentProcesses: AgentProcess[];

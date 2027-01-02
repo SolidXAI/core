@@ -48,8 +48,8 @@ export class AgentToolRegistryController {
 
   @ApiBearerAuth("jwt")
   @Post(':id/check')
-  check(@Param('id') id: string, @Body() body: { phase?: string; checksum?: string }) {
-    return this.service.checkTool(+id, body?.phase ?? '', body?.checksum ?? '');
+  check(@Param('id') id: string, @Body() body: { checksum?: string }) {
+    return this.service.checkTool(+id, body?.checksum ?? '');
   }
 
   @ApiBearerAuth("jwt")

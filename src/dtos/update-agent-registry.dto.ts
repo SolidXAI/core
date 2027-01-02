@@ -5,7 +5,6 @@ import { Type } from 'class-transformer';
 import { UpdateAgentToolDto } from './update-agent-tool.dto';
 import { UpdateAgentSkillDto } from './update-agent-skill.dto';
 import { UpdateAgentRoleDto } from './update-agent-role.dto';
-import { UpdateAgentSecretDto } from './update-agent-secret.dto';
 import { UpdateAgentProcessDto } from './update-agent-process.dto';
 import { UpdateAgentSessionDto } from './update-agent-session.dto';
 import { UpdateAgentJobDto } from './update-agent-job.dto';
@@ -203,23 +202,6 @@ export class UpdateAgentRegistryDto {
     @IsOptional()
     @ApiProperty()
     agentRolesCommand: string;
-
-    @IsOptional()
-    @ApiProperty()
-    @IsArray()
-    @ValidateNested({ each: true })
-    @Type(() => UpdateAgentSecretDto)
-    agentSecrets: UpdateAgentSecretDto[];
-
-    @IsOptional()
-    @IsArray()
-    @ApiProperty()
-    agentSecretsIds: number[];
-
-    @IsString()
-    @IsOptional()
-    @ApiProperty()
-    agentSecretsCommand: string;
 
     @IsOptional()
     @ApiProperty()

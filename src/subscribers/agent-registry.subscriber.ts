@@ -6,7 +6,6 @@ import { SOLID_CORE_MODULE_NAME } from 'src/constants';
 import { AgentRegistry } from 'src/entities/agent-registry.entity';
 import { AgentSkill } from 'src/entities/agent-skill.entity';
 import { AgentTool } from 'src/entities/agent-tool.entity';
-import { AgentSecret } from 'src/entities/agent-secret.entity';
 import { AgentRole } from 'src/entities/agent-role.entity';
 import { ModuleMetadataHelperService } from 'src/helpers/module-metadata-helper.service';
 import { withMetadataFileLock } from './agenthub-metadata-sync.util';
@@ -123,7 +122,6 @@ export class AgentRegistrySubscriber implements EntitySubscriberInterface<AgentR
                 tags: true,
                 agentSkills: { agentSkillRegistry: true },
                 agentTools: { agentToolRegistry: true },
-                agentSecrets: { secret: true },
                 agentRoles: { roleMetadata: true },
             },
             withDeleted: true,
@@ -190,7 +188,6 @@ export class AgentRegistrySubscriber implements EntitySubscriberInterface<AgentR
                 tags: (agent.tags ?? []).map((tag) => tag.name).sort(),
                 agentSkills: this.getAgentSkills(agent.agentSkills ?? []),
                 agentTools: this.getAgentTools(agent.agentTools ?? []),
-                agentSecrets: this.getAgentSecrets(agent.agentSecrets ?? []),
                 agentRoles: this.getAgentRoles(agent.agentRoles ?? []),
                 moduleUserKey: moduleName,
             };
@@ -252,19 +249,6 @@ export class AgentRegistrySubscriber implements EntitySubscriberInterface<AgentR
         await this.writeAgentRelation(agentId, 'agentTools', this.getAgentTools(links), manager);
     }
 
-    async writeAgentSecretsToMetadata(agentId: number, manager: EntityManager): Promise<void> {
-        const solidCliRunning = process.env.SOLID_CLI_RUNNING || "false";
-        if (solidCliRunning === "true") {
-            return;
-        }
-
-        const links = await manager.getRepository(AgentSecret).find({
-            where: { agentRegistry: { id: agentId } },
-            relations: { secret: true },
-        });
-        await this.writeAgentRelation(agentId, 'agentSecrets', this.getAgentSecrets(links), manager);
-    }
-
     async writeAgentRolesToMetadata(agentId: number, manager: EntityManager): Promise<void> {
         const solidCliRunning = process.env.SOLID_CLI_RUNNING || "false";
         if (solidCliRunning === "true") {
@@ -280,8 +264,8 @@ export class AgentRegistrySubscriber implements EntitySubscriberInterface<AgentR
 
     private async writeAgentRelation(
         agentId: number,
-        key: 'agentSkills' | 'agentTools' | 'agentSecrets' | 'agentRoles',
-        links: Array<{ name?: string; key?: string; roleMetadataUserKey?: string; agentRoleKey?: string; alwaysInclude?: boolean; requiresApproval?: boolean; envVarName?: string }>,
+        key: 'agentSkills' | 'agentTools' | 'agentRoles',
+        links: Array<{ name?: string; key?: string; roleMetadataUserKey?: string; agentRoleKey?: string; alwaysInclude?: boolean; requiresApproval?: boolean }>,
         manager: EntityManager,
     ): Promise<void> {
         const agent = await manager.getRepository(AgentRegistry).findOne({
@@ -323,13 +307,6 @@ export class AgentRegistrySubscriber implements EntitySubscriberInterface<AgentR
             .filter((link) => !link.deletedAt && link.agentToolRegistry?.name)
             .map((link) => ({ name: link.agentToolRegistry.name, requiresApproval: link.requiresApproval }))
             .sort((a, b) => a.name.localeCompare(b.name));
-    }
-
-    private getAgentSecrets(links: AgentSecret[]) {
-        return links
-            .filter((link) => !link.deletedAt && link.secret?.key)
-            .map((link) => ({ key: link.secret.key, envVarName: link.envVarName }))
-            .sort((a, b) => a.key.localeCompare(b.key));
     }
 
     private getAgentRoles(links: AgentRole[]) {

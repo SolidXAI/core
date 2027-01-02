@@ -418,7 +418,6 @@ import { AgentHubTagSubscriber } from './subscribers/agent-hub-tag.subscriber';
 import { AgentSkillSubscriber } from './subscribers/agent-skill.subscriber';
 import { AgentToolSubscriber } from './subscribers/agent-tool.subscriber';
 import { SecretSubscriber } from './subscribers/secret.subscriber';
-import { AgentSecretSubscriber } from './subscribers/agent-secret.subscriber';
 import { AgentRoleSubscriber } from './subscribers/agent-role.subscriber';
 import { MediaStorageProviderMetadataRepository } from './repository/media-storage-provider-metadata.repository';
 import { McpCommand } from './commands/mcp.command';
@@ -515,7 +514,6 @@ import { AgentToolCategory } from "./entities/agent-tool-category.entity";
 import { AgentToolGroup } from "./entities/agent-tool-group.entity";
 import { AgentTool } from "./entities/agent-tool.entity";
 import { AgentSkill } from "./entities/agent-skill.entity";
-import { AgentSecret } from "./entities/agent-secret.entity";
 import { AgentProcess } from "./entities/agent-process.entity";
 import { AgentSession } from "./entities/agent-session.entity";
 import { AgentJob } from "./entities/agent-job.entity";
@@ -540,7 +538,6 @@ import { AgentToolGroupController } from "./controllers/agent-tool-group.control
 import { AgentToolController } from "./controllers/agent-tool.controller";
 import { AgentSkillController } from "./controllers/agent-skill.controller";
 import { AgentRoleController } from "./controllers/agent-role.controller";
-import { AgentSecretController } from "./controllers/agent-secret.controller";
 import { AgentProcessController } from "./controllers/agent-process.controller";
 import { AgentSessionController } from "./controllers/agent-session.controller";
 import { AgentJobController } from "./controllers/agent-job.controller";
@@ -567,7 +564,6 @@ import { AgentJobRepository } from "./repository/agent-job.repository";
 import { AgentProcessRepository } from "./repository/agent-process.repository";
 import { AgentRegistryRepository } from "./repository/agent-registry.repository";
 import { AgentRoleRepository } from "./repository/agent-role.repository";
-import { AgentSecretRepository } from "./repository/agent-secret.repository";
 import { AgentSkillRepository } from "./repository/agent-skill.repository";
 import { AgentToolRepository } from "./repository/agent-tool.repository";
 import { AgentSkillRegistryRepository } from "./repository/agent-skill-registry.repository";
@@ -581,7 +577,6 @@ import { AgentProcessService } from "./services/agent-process.service";
 import { AgentHubProcessManagerService } from "./services/agent-hub-process-manager.service";
 import { AgentRegistryService } from "./services/agent-registry.service";
 import { AgentRoleService } from "./services/agent-role.service";
-import { AgentSecretService } from "./services/agent-secret.service";
 import { AgentSkillService } from "./services/agent-skill.service";
 import { AgentToolService } from "./services/agent-tool.service";
 import { AgentSkillRegistryService } from "./services/agent-skill-registry.service";
@@ -671,7 +666,6 @@ import { ExternalAuthenticationAdapterFactory } from './factories/external-authe
       AgentTool,
       AgentSkill,
       AgentRole,
-      AgentSecret,
       AgentProcess,
       AgentSession,
       AgentJob,
@@ -795,7 +789,6 @@ import { ExternalAuthenticationAdapterFactory } from './factories/external-authe
     AgentToolController,
     AgentSkillController,
     AgentRoleController,
-    AgentSecretController,
     AgentProcessController,
     AgentSessionController,
     AgentJobController,
@@ -1066,7 +1059,6 @@ import { ExternalAuthenticationAdapterFactory } from './factories/external-authe
     AgentSkillSubscriber,
     AgentToolSubscriber,
     SecretSubscriber,
-    AgentSecretSubscriber,
     AgentRoleSubscriber,
     SavedFiltersService,
     UserViewMetadataService,
@@ -1218,8 +1210,6 @@ import { ExternalAuthenticationAdapterFactory } from './factories/external-authe
     AgentSkillRepository,
     AgentRoleService,
     AgentRoleRepository,
-    AgentSecretService,
-    AgentSecretRepository,
     AgentProcessService,
     AgentHubProcessManagerService,
     AgentProcessRepository,

@@ -16,7 +16,6 @@ import { AgentHubTagSubscriber } from './agent-hub-tag.subscriber';
 import { AgentSkillSubscriber } from './agent-skill.subscriber';
 import { AgentToolSubscriber } from './agent-tool.subscriber';
 import { SecretSubscriber } from './secret.subscriber';
-import { AgentSecretSubscriber } from './agent-secret.subscriber';
 import { AgentRoleSubscriber } from './agent-role.subscriber';
 
 describe('AgentHub registry subscribers', () => {
@@ -54,7 +53,6 @@ describe('AgentHub registry subscribers', () => {
         for (const [Subscriber, method] of [
             [AgentSkillSubscriber, 'writeAgentSkillsToMetadata'],
             [AgentToolSubscriber, 'writeAgentToolsToMetadata'],
-            [AgentSecretSubscriber, 'writeAgentSecretsToMetadata'],
             [AgentRoleSubscriber, 'writeAgentRolesToMetadata'],
         ] as const) {
             for (const idSource of ['databaseEntity', 'entityId']) {
@@ -84,7 +82,7 @@ describe('AgentHub registry subscribers', () => {
             const manager = { getRepository: () => ({ findOne: async () => ({
                 id: 1, key: 'delete-me', module: { name: 'example-module' },
             }), find: async () => [] }) };
-            const subscriber = new SecretSubscriber({ subscribers: [] } as any, helper as any, {} as any);
+            const subscriber = new SecretSubscriber({ subscribers: [] } as any, helper as any);
             const event = { [idSource]: idSource === 'databaseEntity' ? { id: 1 } : 1, manager };
             await subscriber[`before${operation}`](event as any);
             await subscriber[`after${operation}`](event as any);
